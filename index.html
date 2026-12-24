@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; manifest-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Bike fund quest</title>
+<meta name="theme-color" content="#EDF0EE" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111614" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bike fund">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main id="lock" class="lock">
+  <div class="lockcard">
+    <p class="eyebrow">Bike fund quest</p>
+    <h1 id="lockTitle">Unlock</h1>
+    <p class="sub" id="lockText"></p>
+    <form id="lockForm" autocomplete="off">
+      <label for="lockPass" id="lockPassLabel">Passcode</label>
+      <input id="lockPass" type="password" autocomplete="current-password" required>
+      <div id="lockPass2Wrap" hidden>
+        <label for="lockPass2">Type it again</label>
+        <input id="lockPass2" type="password" autocomplete="new-password">
+      </div>
+      <button type="submit" id="lockGo" class="logbtn">Unlock</button>
+    </form>
+    <p class="msg-bad" id="lockMsg" role="alert" hidden></p>
+    <button type="button" class="mini" id="lockErase" hidden>Forgot the passcode? Erase everything and start over</button>
+  </div>
+</main>
+<div class="wrap" id="app" hidden>
+  <header class="appbar">
+    <button type="button" class="ib" id="prevM" aria-label="Previous month"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div class="mtitle" id="monthTitle"></div>
+    <button type="button" class="ib" id="nextM" aria-label="Next month"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+    <span class="gap"></span>
+    <button type="button" class="ib" id="lockNow" aria-label="Lock the app now"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
+  </header>
+  <p class="warnline" id="saveWarn" hidden>This browser is not saving your entries. Copy a backup from Settings before you close the app.</p>
+
+  <main>
+    <div class="view" id="v-home">
+      <div class="banner" id="previewNote" hidden></div>
+      <div class="onboard" id="onboard" hidden><b>Start here.</b> Your numbers are empty. Import your starting data file, or fill in Money in, Fixed bills and Savings.<button type="button" class="ghost" id="openImport">Import starting data</button></div>
+      <div class="card hero" id="homeHero" aria-live="polite"></div>
+      <form class="card" id="spForm" autocomplete="off">
+        <h3>Log an expense</h3>
+        <label for="spAmt">Amount</label>
+        <div class="amtwrap"><span aria-hidden="true">₹</span><input id="spAmt" class="amt" type="number" inputmode="numeric" min="1" step="1" required placeholder="0"></div>
+        <label id="catLabel">Category</label>
+        <div class="tiles" id="catChips" role="group" aria-labelledby="catLabel"></div>
+        <details class="more">
+          <summary>Change date or add a note</summary>
+          <label for="spDate">Date</label>
+          <input id="spDate" type="date" min="2027-01-01" required>
+          <label for="spNote">Note (optional)</label>
+          <input id="spNote" type="text" maxlength="60" placeholder="Saturday dinner">
+        </details>
+        <button type="submit" class="logbtn">Add expense</button>
+      </form>
+      <div class="card" id="weekCard" hidden></div>
+      <div class="card"><h3>Latest expenses</h3><ul class="lrs" id="latestList"></ul></div>
+      <div class="card"><h3>Where your income goes</h3><div id="mmap"></div></div>
+    </div>
+
+    <div class="view" id="v-exp" hidden>
+      <section id="sec-exp">
+    <div class="sh"><h2>Expenses</h2><span class="tot" id="expTot"></span></div>
+
+    <div class="block">
+      <h3>Everyday spending, by category</h3>
+      <ul class="cats" id="cats"></ul>
+    </div>
+
+    <div class="block">
+      <h3>Week by week</h3>
+      <p class="sub">Each week's allowance is the month's spending money spread evenly over its days. Weeks run Monday to Sunday.</p>
+      <ul class="weeks" id="weeks"></ul>
+      <div class="chips" id="weekChips"></div>
+    </div>
+
+    <div class="block">
+      <h3>Logged this month</h3>
+      <ul class="rows" id="spList"></ul>
+    </div>
+
+    <div class="block">
+      <h3>Fixed bills</h3>
+      <p class="sub" id="fixedHint"></p>
+      <ul class="fixed" id="fixedList"></ul>
+      <div class="fxsum num" id="fixedSum"></div>
+      <h3 style="margin-top:18px">Add a fixed bill</h3>
+      <form id="fxForm" class="inline">
+        <div><label for="fxCat">Category</label><select id="fxCat"></select></div>
+        <div><label for="fxName">Name (optional)</label><input id="fxName" type="text" maxlength="40" placeholder="Netflix, gym"></div>
+        <div><label for="fxAmt">Amount (₹)</label><input id="fxAmt" type="number" inputmode="numeric" min="1" step="1" required></div>
+        <div style="flex:0 0 auto"><button type="submit" style="margin-top:0">Add</button></div>
+      </form>
+    </div>
+  </section>
+    </div>
+
+    <div class="view" id="v-inv" hidden>
+      <section id="sec-inv">
+    <div class="sh"><h2>Investments</h2><span class="tot" id="invTot"></span></div>
+    <p class="sub">What you put into SIPs, PPF, stocks and similar each month. It comes off your income before the spending money is worked out. Your existing holdings are not tracked here.</p>
+    <ul class="fixed" id="investList"></ul>
+    <div class="fxsum num" id="investSum"></div>
+    <h3 style="margin-top:18px">Add an investment</h3>
+    <form id="invForm" class="inline">
+      <div><label for="invName">Name</label><input id="invName" type="text" maxlength="40" required placeholder="Nifty index SIP"></div>
+      <div><label for="invAmt">Monthly amount (₹)</label><input id="invAmt" type="number" inputmode="numeric" min="1" step="1" required></div>
+      <div style="flex:0 0 auto"><button type="submit" style="margin-top:0">Add</button></div>
+    </form>
+  </section>
+    </div>
+
+    <div class="view" id="v-sav" hidden>
+      <section id="sec-sav">
+    <div class="sh"><h2>Savings</h2><span class="tot" id="savTot"></span></div>
+    <p class="sub">Three goals: the bike, the tattoo, and retirement or liquid cash. Money you plan to set aside each month comes off your spending money first.</p>
+
+    <div class="block" id="hero" aria-live="polite"></div>
+
+    <div class="goals" id="goalCards"></div>
+
+    <div class="forms">
+      <div>
+        <h3>Set money aside</h3>
+        <form id="setForm">
+          <label for="setGoal">Goal</label>
+          <select id="setGoal"></select>
+          <label for="setAmt">Amount (₹)</label>
+          <input id="setAmt" type="number" inputmode="numeric" min="1" step="1" required placeholder="12000">
+          <label for="setDate">Date</label>
+          <input id="setDate" type="date" min="2027-01-01" required>
+          <label for="setNote">Note (optional)</label>
+          <input id="setNote" type="text" maxlength="60" placeholder="January transfer">
+          <button type="submit">Set aside</button>
+        </form>
+        <p class="sub">Move the money to the separate account first, then log it here.</p>
+      </div>
+      <div>
+        <h3>Set aside this month</h3>
+        <ul class="rows" id="setList"></ul>
+      </div>
+    </div>
+
+    <div class="block">
+      <h3>If the bike needs a loan</h3>
+      <p class="sub">Based on what the bike fund would hold on the goal date if you keep setting aside this month's planned amount.</p>
+      <div class="loan-in">
+        <div>
+          <label for="loanRate">Interest rate (% a year)</label>
+          <input id="loanRate" type="number" inputmode="decimal" min="0" step="0.1">
+        </div>
+        <div>
+          <label for="loanOverride">Loan amount (₹, blank = auto)</label>
+          <input id="loanOverride" type="number" inputmode="numeric" min="0" step="1000" placeholder="auto">
+        </div>
+      </div>
+      <div id="loanOut"></div>
+    </div>
+  </section>
+    </div>
+
+    <div class="view" id="v-more" hidden>
+      <p class="sub" style="margin-top:18px">Everything you enter is encrypted with your passcode and stays on this device. This app makes no network requests.</p>
+      <section id="sec-income">
+    <div class="sh"><h2>Money in</h2><span class="tot" id="incTot"></span></div>
+    <div class="inline">
+      <div>
+        <label for="salary">Salary this month, take-home (₹)</label>
+        <input id="salary" type="number" inputmode="numeric" min="0" step="1">
+        <p class="sub" id="salaryHint"></p>
+      </div>
+    </div>
+    <div class="forms">
+      <div>
+        <h3>Other income</h3>
+        <form id="incForm">
+          <label for="incAmt">Amount (₹)</label>
+          <input id="incAmt" type="number" inputmode="numeric" min="1" step="1" required placeholder="5000">
+          <label for="incDate">Date</label>
+          <input id="incDate" type="date" min="2027-01-01" required>
+          <label for="incNote">Source</label>
+          <input id="incNote" type="text" maxlength="60" placeholder="Freelance, gift, refund">
+          <button type="submit">Add income</button>
+        </form>
+      </div>
+      <div>
+        <h3>Other income this month</h3>
+        <ul class="rows" id="incList"></ul>
+      </div>
+    </div>
+  </section>
+      <section id="sec-badges">
+    <div class="sh"><h2>Streaks and badges</h2></div>
+    <p class="sub" id="streakLine"></p>
+    <div class="badges" id="badges"></div>
+  </section>
+      <section id="sec-sheets">
+    <div class="sh"><h2>Google Sheets</h2></div>
+    <p class="sub">This page can't write into Google Sheets by itself, and nothing leaves your device until you paste. Press a button to copy a table, open a Google Sheet, click cell A1 of a blank tab and paste. Do it once a month for a running record.</p>
+    <label for="exScope">Which months</label>
+    <select id="exScope">
+      <option value="all">All months so far</option>
+      <option value="month">Only the month shown at the top</option>
+    </select>
+    <div class="exbtns">
+      <button type="button" data-export="expenses">Copy expenses</button>
+      <button type="button" data-export="plan">Copy bills, investments and savings plan</button>
+      <button type="button" data-export="income">Copy income</button>
+      <button type="button" data-export="savings">Copy money set aside</button>
+      <button type="button" data-export="summary">Copy monthly summary</button>
+    </div>
+    <label for="exportBox">Copied text</label>
+    <textarea id="exportBox" spellcheck="false" readonly placeholder="The table you copy appears here. If pasting does not work, select this text and copy it by hand."></textarea>
+    <p class="sub" id="exportMsg" role="status"></p>
+  </section>
+      <details class="panel">
+    <summary>Settings and backup</summary>
+    <div class="setgrid">
+      <div><label for="sBike">Bike on-road price (₹)</label><input id="sBike" type="number" inputmode="numeric" min="0"></div>
+      <div><label for="sGear">Helmet and gear (₹)</label><input id="sGear" type="number" inputmode="numeric" min="0"></div>
+      <div><label for="sGoal">Bike goal date</label><input id="sGoal" type="date"></div>
+      <div><label for="sBikeStart">Bike fund: cash already set aside (₹)</label><input id="sBikeStart" type="number" inputmode="numeric" min="0"></div>
+      <div><label for="sTatTarget">Tattoo fund target (₹)</label><input id="sTatTarget" type="number" inputmode="numeric" min="0"></div>
+      <div><label for="sTatStart">Tattoo fund: already saved (₹)</label><input id="sTatStart" type="number" inputmode="numeric" min="0"></div>
+      <div><label for="sLiqTarget">Liquid cash target (₹)</label><input id="sLiqTarget" type="number" inputmode="numeric" min="0"></div>
+      <div><label for="sLiqStart">Liquid cash: already saved (₹)</label><input id="sLiqStart" type="number" inputmode="numeric" min="0"></div>
+      <div><label for="sEat">Eating Out limit per week</label><input id="sEat" type="number" inputmode="numeric" min="0"></div>
+    </div>
+    <p class="note">The bike price is an estimate from dealer listings in December 2026. Replace it with your final quote. The split of utilities into electricity, water, WiFi and phone is a guess, so correct each amount under Fixed bills.</p>
+    <h3 style="margin-top:24px">Security</h3>
+    <div class="setgrid">
+      <div><label for="autolock">Lock automatically after being away for</label>
+        <select id="autolock"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="60">1 hour</option></select></div>
+    </div>
+    <form id="passForm" class="inline">
+      <div><label for="newPass">New passcode (at least 8 characters)</label><input id="newPass" type="password" autocomplete="new-password"></div>
+      <div><label for="newPass2">Type it again</label><input id="newPass2" type="password" autocomplete="new-password"></div>
+      <div style="flex:0 0 auto"><button type="submit" style="margin-top:0">Change passcode</button></div>
+    </form>
+    <p class="sub" id="passMsg" role="status"></p>
+    <p class="note">Your data is encrypted with this passcode. If you forget it, the data cannot be recovered, so keep an encrypted backup. A long phrase of several words protects you better than a short PIN.</p>
+    <h3 style="margin-top:24px">Backup and restore</h3>
+    <p class="sub">Copy a backup about once a month and keep it somewhere safe, such as a note to yourself. The encrypted one opens only with your passcode. The readable one opens without it, so keep it private.</p>
+    <label for="backup">Backup text</label>
+    <textarea id="backup" spellcheck="false" placeholder="A backup appears here when you copy one. To restore, paste a backup here."></textarea>
+    <div class="btnrow">
+      <button type="button" id="copyEncBtn">Copy encrypted backup</button>
+      <button type="button" class="ghost" id="copyPlainBtn">Copy readable backup</button>
+    </div>
+    <label for="restorePass">Passcode the backup was made with (encrypted backups only)</label>
+    <input id="restorePass" type="password" autocomplete="off">
+    <label for="restoreFile">Or choose a backup file</label>
+    <input id="restoreFile" type="file" accept=".txt,.json,text/plain,application/json">
+    <div class="btnrow">
+      <button type="button" class="ghost" id="restoreBtn">Restore from text</button>
+      <button type="button" class="danger" id="resetBtn">Erase everything</button>
+    </div>
+    <p class="sub" id="backupMsg" role="status"></p>
+  </details>
+    </div>
+  </main>
+
+  <nav class="tabbar" aria-label="Main">
+    <div class="in">
+      <button type="button" class="tab" data-tab="home" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11 12 4l8.5 7"/><path d="M5.5 10v9.5h13V10"/><path d="M10 19.5v-5h4v5"/></svg><span>Home</span></button>
+      <button type="button" class="tab" data-tab="exp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-3-2-3 2-3-2-3 2z"/><path d="M9 8.5h6M9 12h6"/></svg><span>Expenses</span></button>
+      <button type="button" class="tab" data-tab="inv"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 17 9 11.5l4 4 7.5-8"/><path d="M15 7.5h5.5V13"/></svg><span>Invest</span></button>
+      <button type="button" class="tab" data-tab="sav"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="0.8"/></svg><span>Savings</span></button>
+      <button type="button" class="tab" data-tab="more"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/></svg><span>More</span></button>
+    </div>
+  </nav>
+</div>
+<div id="toast" hidden><span id="toastText"></span><button type="button" id="undoBtn">Undo</button></div>
+<script src="app.js"></script>
+</body>
+</html>

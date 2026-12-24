@@ -1,0 +1,824 @@
+
+(function(){
+  'use strict';
+  var VAULT_KEY='bfq.vault',PREFS_KEY='bfq.prefs',ITERS=600000;
+  var DAY=864e5,START=new Date(2027,0,1),FIRST_MK='2027-01',LAST_MK='2028-12';
+  var VARCATS=['Grocery','Cigarettes','Alcohol','Going Out','Eating Out','Transport','Petrol','Snacks','Weed','Other (Variable)'];
+  var FIXCATS=['Rent','Electricity','Water','WiFi','Phone Bills','Drum Classes','Cook','Cleaning','Subscriptions','Other (Fixed)'];
+  var INVCATS=['Investments'];
+  var CATMAP={'Groceries':'Grocery','Travel & petrol':'Petrol','Social':'Going Out','Eating out':'Eating Out','Other':'Other (Variable)'};
+  function clone(o){return JSON.parse(JSON.stringify(o))}
+  function mk1(id,name,cat,amt){var h={};h[FIRST_MK]=amt;return {id:id,name:name,cat:cat,from:FIRST_MK,until:'',hist:h}}
+  var DEF={
+    v:3,
+    settings:{bikePrice:345000,gear:25000,goalDate:'2027-06-30',eatOut:1,rate:10,loanOverride:''},
+    salary:{'2027-01':0},
+    goals:[
+      {id:'bike',name:'Bike fund',start:0,target:0,plan:{'2027-01':0}},
+      {id:'tattoo',name:'Tattoo fund',start:0,target:0,plan:{'2027-01':0}},
+      {id:'liquid',name:'Retirement / liquid cash',start:0,target:0,plan:{'2027-01':0}}
+    ],
+    fixed:FIXCATS.map(function(c,i){return mk1('f'+i,c,c,0)}),
+    invest:[mk1('i_sip','SIPs','Investments',0),mk1('i_ppf','PPF','Investments',0),mk1('i_stk','Stocks','Investments',0)],
+    income:[],spends:[],sets:[],paid:{},lastCat:'Grocery'
+  };
+
+  var $=function(s){return document.querySelector(s)};
+  function pad(n){return String(n).padStart(2,'0')}
+  function ds(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
+  function pd(s){var p=s.split('-').map(Number);return new Date(p[0],p[1]-1,p[2])}
+  function today(){var n=new Date();return new Date(n.getFullYear(),n.getMonth(),n.getDate())}
+  function vd(){var t=today();return t<START?START:t}
+  function mkOf(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)}
+  function mkDate(mk){var p=mk.split('-');return new Date(+p[0],+p[1]-1,1)}
+  function daysIn(mk){var d=mkDate(mk);return new Date(d.getFullYear(),d.getMonth()+1,0).getDate()}
+  function addMonths(mk,n){var d=mkDate(mk);d.setMonth(d.getMonth()+n);return mkOf(d)}
+  function monthName(mk){return mkDate(mk).toLocaleDateString('en-IN',{month:'long',year:'numeric'})}
+  function monthShort(mk){return mkDate(mk).toLocaleDateString('en-IN',{month:'short'})}
+  function weekStart(d){var x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.setDate(x.getDate()-((x.getDay()+6)%7));return x}
+  function inr(n){var r=Math.round(n);return (r<0?'−':'')+'₹'+Math.abs(r).toLocaleString('en-IN')}
+  function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+  function short(s){return pd(s).toLocaleDateString('en-IN',{day:'numeric',month:'short'})}
+  function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+  function num(v,fb){var n=Number(v);return isFinite(n)&&n>=0?n:fb}
+  function sum(arr){return arr.reduce(function(a,x){return a+x.amount},0)}
+  function byDateDesc(a,b){return a.date<b.date?1:(a.date>b.date?-1:(a.id<b.id?1:(a.id>b.id?-1:0)))}
+  function getAmt(hist,mk){
+    var keys=Object.keys(hist).sort(),best=null,i;
+    for(i=0;i<keys.length;i++){if(keys[i]<=mk)best=keys[i]}
+    if(best===null)return keys.length?hist[keys[0]]:0;
+    return hist[best];
+  }
+
+  /* ---------- state ---------- */
+  var DATE_RE=/^\d{4}-\d{2}-\d{2}$/,MK_RE=/^\d{4}-\d{2}$/;
+  function cleanHist(h){var o={};if(h&&typeof h==='object')Object.keys(h).forEach(function(k){if(MK_RE.test(k)&&isFinite(h[k])&&h[k]>=0)o[k]=+h[k]});return o}
+  function validEntry(d){return d&&isFinite(d.amount)&&d.amount>0&&typeof d.date==='string'&&DATE_RE.test(d.date)}
+  function cleanItems(arr,cats){
+    return arr.filter(function(f){return f&&typeof f.id==='string'&&typeof f.name==='string'&&MK_RE.test(f.from)}).map(function(f){
+      return {id:f.id,name:f.name.slice(0,40),cat:cats.indexOf(f.cat)>=0?f.cat:cats[cats.length-1],from:f.from,until:MK_RE.test(f.until)?f.until:'',hist:cleanHist(f.hist)};
+    });
+  }
+  function normalize(p){
+    var st=clone(DEF);
+    if(!p||typeof p!=='object')return st;
+    if(p.settings&&typeof p.settings==='object')Object.keys(st.settings).forEach(function(k){if(p.settings[k]!==undefined)st.settings[k]=p.settings[k]});
+    var sal=cleanHist(p.salary);if(Object.keys(sal).length)st.salary=sal;
+    if(Array.isArray(p.goals))st.goals.forEach(function(g){
+      var q=p.goals.filter(function(x){return x&&x.id===g.id})[0];if(!q)return;
+      if(typeof q.name==='string'&&q.name)g.name=q.name.slice(0,40);
+      if(isFinite(q.start)&&q.start>=0)g.start=+q.start;
+      if(isFinite(q.target)&&q.target>=0)g.target=+q.target;
+      var h=cleanHist(q.plan);if(Object.keys(h).length)g.plan=h;
+    });
+    if(p.v===3){
+      if(Array.isArray(p.fixed))st.fixed=cleanItems(p.fixed,FIXCATS);
+      if(Array.isArray(p.invest))st.invest=cleanItems(p.invest,INVCATS);
+      if(p.paid&&typeof p.paid==='object')Object.keys(p.paid).forEach(function(k){if(p.paid[k]===true)st.paid[k]=true});
+      if(VARCATS.indexOf(p.lastCat)>=0)st.lastCat=p.lastCat;
+    }
+    if(Array.isArray(p.income))st.income=p.income.filter(validEntry).map(function(x){return {id:String(x.id||uid()),amount:x.amount,date:x.date,note:String(x.note||'').slice(0,60)}});
+    if(Array.isArray(p.spends))st.spends=p.spends.filter(validEntry).map(function(x){
+      var c=VARCATS.indexOf(x.cat)>=0?x.cat:(CATMAP[x.cat]||'Other (Variable)');
+      return {id:String(x.id||uid()),amount:x.amount,date:x.date,cat:c,note:String(x.note||'').slice(0,60)};
+    });
+    if(Array.isArray(p.sets))st.sets=p.sets.filter(function(x){return validEntry(x)&&st.goals.some(function(g){return g.id===x.goal})}).map(function(x){return {id:String(x.id||uid()),goal:x.goal,amount:x.amount,date:x.date,note:String(x.note||'').slice(0,60)}});
+    return st;
+  }
+  var canSave=true,state=null,vaultKey=null,vault=null;
+  var enc=new TextEncoder(),dec=new TextDecoder();
+  function b64e(buf){var b=new Uint8Array(buf),s='',i;for(i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s)}
+  function b64d(s){var r=atob(s),b=new Uint8Array(r.length),i;for(i=0;i<r.length;i++)b[i]=r.charCodeAt(i);return b}
+  function deriveKey(pass,salt,iters){
+    return crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']).then(function(base){
+      return crypto.subtle.deriveKey({name:'PBKDF2',salt:salt,iterations:iters,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+    });
+  }
+  function decryptBlob(key,blob){
+    return crypto.subtle.decrypt({name:'AES-GCM',iv:b64d(blob.iv)},key,b64d(blob.ct)).then(function(buf){return JSON.parse(dec.decode(buf))});
+  }
+  var saveChain=Promise.resolve();
+  function save(){
+    if(!vaultKey||!state)return saveChain;
+    saveChain=saveChain.then(function(){
+      var iv=crypto.getRandomValues(new Uint8Array(12));
+      return crypto.subtle.encrypt({name:'AES-GCM',iv:iv},vaultKey,enc.encode(JSON.stringify(state))).then(function(ct){
+        vault.iv=b64e(iv);vault.ct=b64e(ct);
+        try{localStorage.setItem(VAULT_KEY,JSON.stringify(vault));canSave=true}catch(err){canSave=false}
+        $('#saveWarn').hidden=canSave;
+      });
+    }).catch(function(){canSave=false;$('#saveWarn').hidden=false});
+    return saveChain;
+  }
+  function createVault(pass){
+    var salt=crypto.getRandomValues(new Uint8Array(16));
+    return deriveKey(pass,salt,ITERS).then(function(k){
+      vaultKey=k;vault={v:1,salt:b64e(salt),iters:ITERS,iv:'',ct:''};
+      state=clone(DEF);
+      return save();
+    });
+  }
+  function unlockVault(pass){
+    var v=JSON.parse(localStorage.getItem(VAULT_KEY));
+    return deriveKey(pass,b64d(v.salt),v.iters).then(function(k){
+      return decryptBlob(k,v).then(function(obj){vaultKey=k;vault=v;state=normalize(obj)});
+    });
+  }
+  function changePass(pass){
+    var salt=crypto.getRandomValues(new Uint8Array(16));
+    return deriveKey(pass,salt,ITERS).then(function(k){vaultKey=k;vault.salt=b64e(salt);vault.iters=ITERS;return save()});
+  }
+  function getPrefs(){try{return JSON.parse(localStorage.getItem(PREFS_KEY))||{}}catch(e){return {}}}
+  function setPrefs(p){try{localStorage.setItem(PREFS_KEY,JSON.stringify(p))}catch(e){}}
+
+  var ui={mk:mkOf(vd()),cat:'Grocery',tab:'home'};
+  if(ui.mk>LAST_MK)ui.mk=LAST_MK;
+  function goal(id){return state.goals.filter(function(g){return g.id===id})[0]}
+
+  /* ---------- maths ---------- */
+  var mc={};
+  function activeItems(list,mk){return list.filter(function(f){return f.from<=mk&&(!f.until||mk<=f.until)})}
+  function totalOf(items,mk){return items.reduce(function(a,f){return a+getAmt(f.hist,mk)},0)}
+  function M(mk){return mc[mk]||(mc[mk]=monthCalc(mk))}
+  function monthCalc(mk){
+    var sal=getAmt(state.salary,mk);
+    var other=sum(state.income.filter(function(x){return x.date.slice(0,7)===mk}));
+    var fxItems=activeItems(state.fixed,mk),ivItems=activeItems(state.invest,mk);
+    var fixed=totalOf(fxItems,mk),invest=totalOf(ivItems,mk);
+    var rows=state.goals.map(function(g){
+      var plan=getAmt(g.plan,mk);
+      var done=sum(state.sets.filter(function(x){return x.goal===g.id&&x.date.slice(0,7)===mk}));
+      return {g:g,plan:plan,done:done,reserved:Math.max(plan,done)};
+    });
+    var reserved=rows.reduce(function(a,r){return a+r.reserved},0);
+    var income=sal+other,pool=income-fixed-invest-reserved;
+    var spent=sum(state.spends.filter(function(x){return x.date.slice(0,7)===mk}));
+    return {sal:sal,other:other,income:income,fxItems:fxItems,ivItems:ivItems,fixed:fixed,invest:invest,rows:rows,reserved:reserved,pool:pool,spent:spent,left:pool-spent,days:daysIn(mk)};
+  }
+  function rate(mk){var m=M(mk);return Math.max(0,m.pool)/m.days}
+  function remDays(mk){var cm=mkOf(vd());if(mk>cm)return daysIn(mk);if(mk<cm)return 0;return daysIn(mk)-vd().getDate()+1}
+  function weeksOf(mk){
+    var first=mkDate(mk),last=new Date(first.getFullYear(),first.getMonth(),daysIn(mk)),w=weekStart(first),out=[];
+    while(w<=last){out.push(w);w=new Date(w);w.setDate(w.getDate()+7)}
+    return out;
+  }
+  function weekStats(ws,mk){
+    var allow=0,days=0,i,d,dm,we=new Date(ws);we.setDate(we.getDate()+6);
+    for(i=0;i<7;i++){
+      d=new Date(ws);d.setDate(d.getDate()+i);
+      if(d<START)continue;
+      dm=mkOf(d);if(mk&&dm!==mk)continue;
+      allow+=rate(dm);days++;
+    }
+    var spent=0,eat=0,n=0;
+    state.spends.forEach(function(x){
+      var d2=pd(x.date);
+      if(d2<ws||d2>we||d2<START)return;
+      if(mk&&mkOf(d2)!==mk)return;
+      spent+=x.amount;n++;if(x.cat==='Eating Out')eat++;
+    });
+    return {allow:allow,days:days,spent:spent,eat:eat,n:n,ok:n>0&&spent<=allow+0.5&&eat<=state.settings.eatOut};
+  }
+  function streakInfo(){
+    var cur=weekStart(vd()),seen={},clean=0,zero=false,streak=0,i,d;
+    state.spends.forEach(function(x){var dd=pd(x.date);if(dd<START)return;seen[ds(weekStart(dd))]=1});
+    Object.keys(seen).forEach(function(k){
+      if(pd(k)<cur){var st=weekStats(pd(k),null);if(st.ok){clean++;if(st.eat===0)zero=true}}
+    });
+    d=new Date(cur);d.setDate(d.getDate()-7);
+    for(i=0;i<200;i++){
+      if(!seen[ds(d)])break;
+      if(!weekStats(d,null).ok)break;
+      streak++;d.setDate(d.getDate()-7);
+    }
+    return {streak:streak,clean:clean,zero:zero};
+  }
+  function goalBal(g){return g.start+sum(state.sets.filter(function(x){return x.goal===g.id}))}
+  function goalTarget(g){return g.id==='bike'?state.settings.bikePrice+state.settings.gear:g.target}
+  function emi(P,r,y){var m=r/1200,n=y*12;return m===0?P/n:P*m/(1-Math.pow(1+m,-n))}
+
+  /* ---------- render: header and logger ---------- */
+  function renderHeader(){
+    $('#monthTitle').textContent=monthName(ui.mk);
+    $('#prevM').disabled=ui.mk<=FIRST_MK;
+    $('#nextM').disabled=ui.mk>=LAST_MK;
+    var pn=$('#previewNote');
+    if(today()<START){pn.hidden=false;pn.textContent='Tracking starts on 1 January 2027. Until then this is a preview, and new entries are dated from that day.'}
+    else pn.hidden=true;
+  }
+  var ICON={
+    'Grocery':'<path d="M3 4h2l2.4 10.2a1 1 0 0 0 1 .8h8.2a1 1 0 0 0 1-.76L19.5 8H6"/><circle cx="9" cy="19" r="1.3"/><circle cx="17" cy="19" r="1.3"/>',
+    'Cigarettes':'<path d="M3 15h13v3H3z"/><path d="M16 15h5v3h-5z"/><path d="M18 12c0-1.6 2-1.6 2-3.2"/>',
+    'Alcohol':'<path d="M8 3.5h8l-.5 6a3.5 3.5 0 0 1-7 0z"/><path d="M12 13v7.5M8.5 20.5h7"/>',
+    'Going Out':'<path d="M12 3.5l2.2 5.6 5.8.4-4.4 3.8 1.4 5.7-5-3-5 3 1.4-5.7L4 9.5l5.8-.4z"/>',
+    'Eating Out':'<path d="M6 3.5v7.5M4 3.5v4.5a2 2 0 0 0 4 0V3.5M6 11v9.5M17 3.5c-2 1.4-3 3.8-3 6.5h3v10.5"/>',
+    'Transport':'<path d="M5 16l1.5-5a2 2 0 0 1 1.9-1.4h7.2a2 2 0 0 1 1.9 1.4L19 16"/><path d="M4 16h16v3.5H4z"/><path d="M7.5 19.5V21M16.5 19.5V21"/>',
+    'Petrol':'<path d="M5 20.5V5a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v15.5"/><path d="M4 20.5h11M7 8.5h5M14 9h2.5a1.5 1.5 0 0 1 1.5 1.5V16a1.5 1.5 0 0 0 3 0V9l-2-2"/>',
+    'Snacks':'<circle cx="12" cy="12" r="8.5"/><circle cx="9" cy="10" r="0.9"/><circle cx="14.5" cy="9" r="0.9"/><circle cx="13" cy="14.5" r="0.9"/><circle cx="8.5" cy="14.5" r="0.9"/>',
+    'Weed':'<path d="M12 21v-8M12 13c-3-.5-6-3-6.5-7 4 .3 6.5 2.5 6.5 7zM12 13c3-.5 6-3 6.5-7-4 .3-6.5 2.5-6.5 7z"/>',
+    'Other (Variable)':'<circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/>'
+  };
+  function ic(cat){return '<svg viewBox="0 0 24 24" aria-hidden="true">'+(ICON[cat]||ICON['Other (Variable)'])+'</svg>'}
+  function catLabel(c){return c==='Other (Variable)'?'Other':c}
+  function renderChips(){
+    $('#catChips').innerHTML=VARCATS.map(function(c){
+      return '<button type="button" class="tile" data-cat="'+esc(c)+'" aria-pressed="'+(c===ui.cat?'true':'false')+'">'+ic(c)+'<span>'+esc(catLabel(c))+'</span></button>';
+    }).join('');
+  }
+  function ringSvg(frac,cls){
+    var r=84,c=2*Math.PI*r,off=c*(1-Math.min(1,Math.max(0,frac)));
+    return '<svg class="ring" viewBox="0 0 200 200" aria-hidden="true"><circle class="rt" cx="100" cy="100" r="'+r+'"/><circle class="rf '+cls+'" cx="100" cy="100" r="'+r+'" stroke-dasharray="'+c.toFixed(1)+'" stroke-dashoffset="'+off.toFixed(1)+'" transform="rotate(-90 100 100)"/></svg>';
+  }
+  function renderHome(){
+    var m=M(ui.mk),mk=ui.mk,cm=mkOf(vd()),rem=remDays(mk),neg=m.left<0;
+    var ratio=m.pool>0?m.spent/m.pool:(m.spent>0?1:0);
+    var cls=ratio>=1?'bad':(ratio>=.75?'warn':'good');
+    var first=monthName(mk).split(' ')[0];
+    var perDay=(rem>0&&m.left>0)?inr(m.left/rem):'–';
+    var chip='';
+    if(mk===cm&&m.pool>0){
+      var exp=m.pool/m.days*vd().getDate(),diff=exp-m.spent;
+      chip=diff>=0?'<span class="chip ok">'+inr(diff)+' under pace</span>':'<span class="chip bad">'+inr(-diff)+' over pace</span>';
+    }
+    var html='<div class="ringwrap">'+ringSvg(m.pool>0?Math.max(0,m.left)/m.pool:0,cls)+'<div class="ringc"><div class="rn'+(neg?' bad':'')+'">'+inr(neg?-m.left:m.left)+'</div><div class="rl">'+(neg?'over in ':'left in ')+esc(first)+'</div></div></div>'+
+      '<dl class="trio"><div><dt>To spend</dt><dd>'+inr(m.pool)+'</dd></div><div><dt>Spent</dt><dd>'+inr(m.spent)+'</dd></div><div><dt>Per day</dt><dd>'+perDay+'</dd></div></dl>';
+    if(chip)html+='<div class="chips">'+chip+'</div>';
+    if(neg)html+='<p class="msg-bad">You have spent more than this month\'s spending money. Take it out of next month, not the bike fund.</p>';
+    if(m.pool<0)html+='<p class="msg-bad">Bills, investments and savings add up to '+inr(-m.pool)+' more than your income. Lower an amount or add income.</p>';
+    $('#homeHero').innerHTML=html;
+  }
+  function renderWeekCard(){
+    var card=$('#weekCard'),cur=weekStart(vd());
+    if(ui.mk!==mkOf(vd())){card.hidden=true;return}
+    card.hidden=false;
+    var st=weekStats(cur,null),we=new Date(cur);we.setDate(we.getDate()+6);
+    var fmt=function(d){return d.toLocaleDateString('en-IN',{day:'numeric',month:'short'})};
+    var ratio=st.allow>0?st.spent/st.allow:(st.spent>0?1:0),cls=ratio>=1?'bad':(ratio>=.75?'warn':'');
+    var lim=state.settings.eatOut,ec=st.eat>lim?'bad':(st.eat===lim&&lim>0?'ok':'');
+    var sInfo=streakInfo();
+    card.innerHTML='<h3>This week · '+fmt(cur)+' to '+fmt(we)+'</h3>'+
+      '<div class="bar"><i class="'+cls+'" style="width:'+Math.min(100,ratio*100)+'%"></i></div>'+
+      '<div class="sub num">'+inr(st.spent)+' spent of '+inr(st.allow)+(st.allow-st.spent>=0?' · '+inr(st.allow-st.spent)+' left':' · '+inr(st.spent-st.allow)+' over')+'</div>'+
+      '<div class="chips"><span class="chip '+ec+'">Eating Out: '+st.eat+' of '+lim+'</span><span class="chip">Clean-week streak: '+sInfo.streak+'</span></div>';
+  }
+  function renderLatest(){
+    var items=state.spends.filter(function(x){return x.date.slice(0,7)===ui.mk}).sort(byDateDesc).slice(0,5);
+    $('#latestList').innerHTML=items.length?items.map(function(x){
+      return '<li class="lr"><span class="ic">'+ic(x.cat)+'</span><span><b>'+esc(catLabel(x.cat))+'</b><small>'+short(x.date)+(x.note?' · '+esc(x.note):'')+'</small></span><span class="a">'+inr(x.amount)+'</span>'+
+        '<button type="button" class="mini" data-del="sp" data-id="'+esc(x.id)+'" aria-label="Remove this expense">Remove</button></li>';
+    }).join(''):'<li class="empty" style="display:block">Nothing logged yet in '+esc(monthName(ui.mk))+'. Your first expense goes in the box above.</li>';
+  }
+
+  /* ---------- render: overview ---------- */
+  function renderOverview(){
+    var m=M(ui.mk);
+    var denom=Math.max(m.income,m.fixed+m.invest+m.reserved+m.spent,1);
+    var leftPos=Math.max(0,m.pool-m.spent),w=function(v){return (v/denom*100)+'%'};
+    var html='<div class="seg" role="img" aria-label="How income is split this month">'+
+      '<i style="width:'+w(m.fixed)+';background:var(--c-fixed)"></i>'+
+      '<i style="width:'+w(m.invest)+';background:var(--c-inv)"></i>'+
+      '<i style="width:'+w(m.reserved)+';background:var(--accent)"></i>'+
+      '<i style="width:'+w(m.spent)+';background:var(--warn)"></i>'+
+      '<i style="width:'+w(leftPos)+';background:var(--good)"></i></div>';
+    html+='<ul class="legend">'+
+      '<li class="tot"><span></span><span>Income</span><span class="v">'+inr(m.income)+'</span></li>'+
+      '<li><span class="sw" style="background:var(--c-fixed)"></span><span>Fixed bills</span><span class="v">'+inr(m.fixed)+'</span></li>'+
+      '<li><span class="sw" style="background:var(--c-inv)"></span><span>Investments</span><span class="v">'+inr(m.invest)+'</span></li>'+
+      '<li><span class="sw" style="background:var(--accent)"></span><span>Savings goals</span><span class="v">'+inr(m.reserved)+'</span></li>'+
+      '<li class="tot"><span></span><span>Spending money for the month</span><span class="v">'+inr(m.pool)+'</span></li>'+
+      '<li><span class="sw" style="background:var(--warn)"></span><span>Spent so far</span><span class="v">'+inr(m.spent)+'</span></li>'+
+      '<li><span class="sw" style="background:var(--good)"></span><span>Still available</span><span class="v">'+inr(leftPos)+'</span></li></ul>';
+    $('#mmap').innerHTML=html;
+  }
+
+  /* ---------- render: expenses ---------- */
+  function renderExpenses(){
+    var m=M(ui.mk),mk=ui.mk;
+    $('#expTot').textContent='Spent '+inr(m.spent)+' · Bills '+inr(m.fixed);
+    var tot={},rows=[],mx=0;
+    state.spends.forEach(function(x){if(x.date.slice(0,7)===mk){tot[x.cat]=(tot[x.cat]||0)+x.amount}});
+    Object.keys(tot).forEach(function(c){rows.push([c,tot[c]]);if(tot[c]>mx)mx=tot[c]});
+    rows.sort(function(a,b){return b[1]-a[1]});
+    $('#cats').innerHTML=rows.length?rows.map(function(r){
+      return '<li><span>'+esc(r[0])+'</span><span class="b"><i style="width:'+(mx>0?r[1]/mx*100:0)+'%"></i></span><span class="v">'+inr(r[1])+'</span></li>';
+    }).join(''):'<li class="empty" style="display:block">Nothing logged yet in '+esc(monthName(mk))+'. Your first expense goes in the box at the top.</li>';
+
+    var cur=weekStart(vd()),first=mkDate(mk),lastD=new Date(first.getFullYear(),first.getMonth(),daysIn(mk));
+    var fmt=function(d){return d.toLocaleDateString('en-IN',{day:'numeric',month:'short'})};
+    $('#weeks').innerHTML=weeksOf(mk).map(function(ws){
+      var we=new Date(ws);we.setDate(we.getDate()+6);
+      var a=ws<first?first:ws,b=we>lastD?lastD:we;
+      var st=weekStats(ws,mk),isCur=ds(ws)===ds(cur),future=ws>cur;
+      var ratio=st.allow>0?st.spent/st.allow:(st.spent>0?1:0);
+      var cls=ratio>=1?'bad':(ratio>=.75?'warn':'');
+      var chip=future?'<span class="chip">Upcoming</span>':(isCur?'<span class="chip cur">This week</span>':(st.spent<=st.allow+0.5?'<span class="chip ok">Under</span>':'<span class="chip bad">Over</span>'));
+      return '<li'+(isCur?' class="cur"':'')+'><div class="wk-h"><b>'+fmt(a)+' to '+fmt(b)+'</b>'+chip+'</div>'+
+        '<div class="bar"><i class="'+cls+'" style="width:'+Math.min(100,ratio*100)+'%"></i></div>'+
+        '<div class="sub num">'+inr(st.spent)+' spent of '+inr(st.allow)+(st.allow-st.spent>=0?' · '+inr(st.allow-st.spent)+' left':' · '+inr(st.spent-st.allow)+' over')+'</div></li>';
+    }).join('');
+    var sInfo=streakInfo(),chips='';
+    if(mk===mkOf(vd())){
+      var cs=weekStats(cur,null),lim=state.settings.eatOut;
+      var ec=cs.eat>lim?'bad':(cs.eat===lim&&lim>0?'ok':'');
+      chips+='<span class="chip '+ec+'">Eating Out this week: '+cs.eat+' of '+lim+'</span>';
+    }
+    chips+='<span class="chip">Clean-week streak: '+sInfo.streak+'</span>';
+    $('#weekChips').innerHTML=chips;
+
+    var items=state.spends.filter(function(x){return x.date.slice(0,7)===mk}).sort(byDateDesc),more=items.length>30;
+    $('#spList').innerHTML=items.length?items.slice(0,30).map(function(x){return rowHtml('sp',x,esc(x.cat)+(x.note?' · '+esc(x.note):''))}).join('')+(more?'<li class="empty" style="display:block">Showing the latest 30 of '+items.length+'.</li>':''):'<li class="empty" style="display:block">Nothing logged yet.</li>';
+
+    $('#fixedHint').textContent='Rent, electricity, subscriptions and the rest. They come off your income before the spending money is worked out. Tick each one when you pay it. Changing an amount applies from '+monthName(mk)+' onward, which is handy when rent changes after your move.';
+    renderChecklist('fx');
+  }
+  function rowHtml(kind,x,label){
+    return '<li><span class="d">'+short(x.date)+'</span><span class="t">'+label+'</span><span class="a">'+inr(x.amount)+'</span>'+
+      '<button type="button" class="mini" data-del="'+kind+'" data-id="'+esc(x.id)+'" aria-label="Remove this entry">Remove</button></li>';
+  }
+  function renderChecklist(kind){
+    var m=M(ui.mk),mk=ui.mk,fx=kind==='fx',items=fx?m.fxItems:m.ivItems,paidSum=0;
+    $(fx?'#fixedList':'#investList').innerHTML=items.length?items.map(function(f){
+      var amt=getAmt(f.hist,mk),paid=!!state.paid[mk+'|'+f.id];
+      if(paid)paidSum+=amt;
+      var sub=(fx&&f.name!==f.cat)?'<small>'+esc(f.cat)+'</small>':'';
+      return '<li class="fx'+(paid?' paid':'')+'"><label class="nm"><input type="checkbox" data-paid="'+esc(f.id)+'" data-kind="'+kind+'"'+(paid?' checked':'')+' aria-label="Mark '+esc(f.name)+(fx?' as paid':' as done')+'"><span>'+esc(f.name)+sub+'</span></label>'+
+        '<input type="number" inputmode="numeric" min="0" step="1" value="'+amt+'" data-amt="'+esc(f.id)+'" data-kind="'+kind+'" aria-label="Amount for '+esc(f.name)+'">'+
+        '<button type="button" class="mini" data-rm="'+esc(f.id)+'" data-kind="'+kind+'" aria-label="Remove '+esc(f.name)+' from this month onward">Remove</button></li>';
+    }).join(''):'<li class="empty" style="display:block">Nothing here for this month.</li>';
+    var total=fx?m.fixed:m.invest;
+    $(fx?'#fixedSum':'#investSum').innerHTML='<span>Total '+inr(total)+'</span><span>'+(fx?'Paid':'Done')+' '+inr(paidSum)+'</span><span>Still to '+(fx?'pay ':'invest ')+inr(total-paidSum)+'</span>';
+  }
+
+  /* ---------- render: investments ---------- */
+  function renderInvest(){
+    var m=M(ui.mk);
+    $('#invTot').textContent=inr(m.invest)+' this month';
+    renderChecklist('inv');
+  }
+
+  /* ---------- render: savings ---------- */
+  var BIKE='<svg viewBox="0 0 34 22" width="34" height="22" aria-hidden="true"><circle cx="6" cy="16" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="28" cy="16" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 16 12 7h8l8 9M12 7 10 3H7M17 7l-2 9H6M20 7l2-4h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function renderHero(){
+    var g=goal('bike'),s=state.settings,target=goalTarget(g),saved=goalBal(g),left=Math.max(0,target-saved);
+    var pct=target>0?Math.min(1,saved/target)*100:0,rp=Math.min(96,Math.max(4,pct));
+    var gd=pd(s.goalDate),dl=Math.round((gd-today())/DAY);
+    var dlTxt=left<=0?'Funded':(dl>0?dl+' days left':(dl===0?'Today':'Goal date passed'));
+    var sets=state.sets.filter(function(x){return x.goal==='bike'}),avg=getAmt(g.plan,mkOf(vd())),real=false,paceMain,paceSub;
+    if(sets.length){
+      var first=sets.map(function(x){return x.date}).sort()[0];
+      var days=Math.max(30,(today()-pd(first))/DAY+1);
+      avg=sum(sets)/days*30.4;real=true;
+    }
+    if(left<=0){paceMain='Fully funded';paceSub='Go and book the test ride'}
+    else if(avg<=0){paceMain='No pace yet';paceSub='Set a monthly amount for the bike fund'}
+    else{
+      var eta=new Date(Date.now()+left/avg*30.4*DAY);
+      paceMain=eta.toLocaleDateString('en-IN',{month:'short',year:'numeric'});
+      paceSub=inr(avg)+' a month, '+(real?'your actual pace':'your planned pace');
+    }
+    $('#hero').innerHTML=
+      '<div class="saved"><span class="big">'+inr(saved)+'</span><span class="of">in the bike fund, of '+inr(target)+'</span></div>'+
+      '<div class="roadwrap"><div class="road" role="img" aria-label="'+Math.round(pct)+' percent of the bike fund saved">'+
+        '<div class="fill" style="width:'+pct+'%"></div><div class="dash"></div>'+
+        '<div class="rider" style="left:'+rp+'%">'+BIKE+'</div>'+
+        '<div class="flag" style="left:50%">50%</div><div class="flag" style="left:75%">75%</div><div class="flag end" style="left:100%">Keys</div>'+
+      '</div></div>'+
+      '<dl class="stats">'+
+        '<div><dt>To go</dt><dd>'+inr(left)+'</dd></div>'+
+        '<div><dt>Goal date</dt><dd>'+gd.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})+'</dd><dd class="small">'+dlTxt+'</dd></div>'+
+        '<div><dt>At this pace</dt><dd>'+paceMain+'</dd><dd class="small">'+esc(paceSub)+'</dd></div>'+
+      '</dl>';
+  }
+  function renderGoals(){
+    var m=M(ui.mk),mk=ui.mk;
+    $('#savTot').textContent=inr(m.reserved)+' planned this month';
+    $('#goalCards').innerHTML=m.rows.map(function(r){
+      var g=r.g,bal=goalBal(g),target=goalTarget(g),pct=target>0?Math.min(100,bal/target*100):0,left=Math.max(0,target-bal);
+      var eta=left<=0?'Target reached.':(r.plan>0?'At '+inr(r.plan)+' a month: about '+Math.ceil(left/r.plan)+' months to go.':'No monthly amount set yet.');
+      var extra='';
+      if(g.id==='tattoo'&&r.plan===0)extra='<p class="sub">Set an amount once the bike plan is on track. It comes out of your spending money.</p>';
+      if(g.id==='liquid')extra='<p class="sub">Build the emergency cushion first: aim for three to six months of essentials.</p>';
+      return '<div class="gcard"><h3>'+esc(g.name)+'</h3><div class="gbig">'+inr(bal)+'<span>of '+inr(target)+'</span></div>'+
+        '<div class="bar"><i class="acc" style="width:'+pct+'%"></i></div>'+
+        '<div class="sub num">'+inr(r.done)+' set aside in '+esc(monthShort(mk))+' of '+inr(r.plan)+' planned</div>'+
+        '<div class="sub">'+eta+'</div>'+extra+
+        '<label for="plan_'+g.id+'">Planned each month, from '+esc(monthShort(mk))+' on (₹)</label>'+
+        '<input id="plan_'+g.id+'" type="number" inputmode="numeric" min="0" step="500" value="'+r.plan+'" data-plan="'+g.id+'"></div>';
+    }).join('');
+    var items=state.sets.filter(function(x){return x.date.slice(0,7)===mk}).sort(byDateDesc);
+    $('#setList').innerHTML=items.length?items.map(function(x){return rowHtml('set',x,esc(goal(x.goal).name)+(x.note?' · '+esc(x.note):''))}).join(''):'<li class="empty" style="display:block">Nothing set aside yet in '+esc(monthName(mk))+'.</li>';
+  }
+  function renderLoan(){
+    var s=state.settings,g=goal('bike'),target=goalTarget(g),saved=goalBal(g);
+    var startMk=mkOf(vd()),from=vd();
+    var months=Math.max(0,(pd(s.goalDate)-from)/DAY/30.4);
+    var expected=saved+getAmt(g.plan,startMk)*months;
+    var auto=Math.max(0,Math.ceil((target-expected)/1000)*1000);
+    var ov=s.loanOverride,loan=(ov!==''&&isFinite(Number(ov)))?Math.max(0,Number(ov)):auto;
+    var html='<p style="margin:16px 0 0">By '+pd(s.goalDate).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})+
+      ', setting aside '+inr(getAmt(g.plan,startMk))+' a month, the bike fund would hold about <b class="num">'+inr(expected)+'</b>. '+
+      (auto>0?'The rest, <b class="num">'+inr(auto)+'</b>, is the loan.':'That covers the bike and gear, so no loan is needed.')+'</p>';
+    if(loan>0){
+      html+='<div class="tablewrap"><table><thead><tr><th>Loan '+inr(loan)+'</th><th>Monthly EMI</th><th>Total interest</th></tr></thead><tbody>';
+      [2,3,4].forEach(function(y){var e=emi(loan,s.rate,y);html+='<tr><td>'+y+' years</td><td>'+inr(e)+'</td><td>'+inr(e*y*12-loan)+'</td></tr>'});
+      html+='</tbody></table></div>';
+    }
+    html+='<p class="note">The rate is an assumption. Ask the bank and the dealer for real quotes and compare the total you repay. Budget another ₹1,500 to ₹2,000 a month for servicing and insurance renewal.</p>';
+    $('#loanOut').innerHTML=html;
+  }
+
+  /* ---------- render: money in ---------- */
+  function renderIncome(){
+    var m=M(ui.mk),el=$('#salary');
+    if(document.activeElement!==el)el.value=m.sal;
+    $('#salaryHint').textContent='Changing it applies from '+monthName(ui.mk)+' onward. Past months stay as they were.';
+    $('#incTot').textContent='Salary '+inr(m.sal)+' + other '+inr(m.other)+' = '+inr(m.income);
+    var items=state.income.filter(function(x){return x.date.slice(0,7)===ui.mk}).sort(byDateDesc);
+    $('#incList').innerHTML=items.length?items.map(function(x){return rowHtml('inc',x,esc(x.note||'Other income'))}).join(''):'<li class="empty" style="display:block">No other income logged this month.</li>';
+  }
+
+  /* ---------- render: badges ---------- */
+  function renderBadges(){
+    var g=goal('bike'),target=goalTarget(g),saved=goalBal(g),pct=target>0?saved/target:0,st=streakInfo();
+    var bikeAdded=sum(state.sets.filter(function(x){return x.goal==='bike'}));
+    var monthHit=false,budgetKept=false,cm=mkOf(vd()),mk;
+    for(mk=FIRST_MK;mk<=LAST_MK;mk=addMonths(mk,1)){
+      var plan=getAmt(g.plan,mk),done=sum(state.sets.filter(function(x){return x.goal==='bike'&&x.date.slice(0,7)===mk}));
+      if(plan>0&&done>=plan)monthHit=true;
+      if(mk<cm){var mm=M(mk);if(mm.income>0&&mm.spent>0&&mm.spent<=Math.max(0,mm.pool))budgetKept=true}
+    }
+    var list=[
+      ['First deposit','Set money aside for the bike for the first time.',bikeAdded>0],
+      ['Month target hit','Set aside the planned bike amount within one month.',monthHit],
+      ['₹25,000 added','Add ₹25,000 to the bike fund on top of your starting cash.',bikeAdded>=25000],
+      ['₹50,000 added','Add ₹50,000 to the bike fund on top of your starting cash.',bikeAdded>=50000],
+      ['Halfway','Reach 50% of bike and gear.',pct>=.5],
+      ['Three quarters','Reach 75% of bike and gear.',pct>=.75],
+      ['Clean week','Finish a week inside its allowance and the Eating Out limit.',st.clean>=1],
+      ['Zero-order week','Finish a logged week with no Eating Out.',st.zero],
+      ['Four clean weeks running','Keep a four-week clean streak.',st.streak>=4],
+      ['Budget kept','Finish a month without spending more than its spending money.',budgetKept],
+      ['Fully funded','Save the full amount for bike and gear.',saved>=target&&target>0]
+    ];
+    var done=list.filter(function(b){return b[2]}).length;
+    $('#streakLine').innerHTML='<span class="streak">'+st.streak+'</span> clean weeks in a row · '+done+' of '+list.length+' badges';
+    $('#badges').innerHTML=list.map(function(b){return '<div class="badge'+(b[2]?' on':'')+'"><b>'+esc(b[0])+'</b><span>'+esc(b[1])+'</span></div>'}).join('');
+  }
+
+  function renderAll(){
+    mc={};
+    renderHeader();renderHome();renderWeekCard();renderLatest();renderOverview();renderExpenses();renderInvest();renderHero();renderGoals();renderLoan();renderIncome();renderBadges();renderOnboard();
+  }
+  var TABS=['home','exp','inv','sav','more'];
+  function showTab(t){
+    ui.tab=t;
+    TABS.forEach(function(x){var v=$('#v-'+x);if(v)v.hidden=(x!==t)});
+    Array.prototype.forEach.call(document.querySelectorAll('.tab'),function(b){
+      if(b.getAttribute('data-tab')===t)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+    });
+    window.scrollTo(0,0);
+  }
+  document.addEventListener('click',function(e){
+    var b=e.target.closest&&e.target.closest('[data-tab]');
+    if(b)showTab(b.getAttribute('data-tab'));
+  });
+
+  /* ---------- toast ---------- */
+  var last=null,tTimer=null;
+  function toast(msg,undo){
+    last=undo||null;
+    $('#toastText').textContent=msg;
+    $('#undoBtn').hidden=!undo;
+    $('#toast').hidden=false;
+    clearTimeout(tTimer);
+    tTimer=setTimeout(function(){$('#toast').hidden=true;last=null},6000);
+  }
+  $('#undoBtn').addEventListener('click',function(){
+    if(last){last();last=null;save();renderAll()}
+    $('#toast').hidden=true;
+  });
+
+  /* ---------- dates ---------- */
+  function defaultDate(){return ds(ui.mk===mkOf(vd())?vd():mkDate(ui.mk))}
+  function setDates(){var d=defaultDate();['#spDate','#incDate','#setDate'].forEach(function(s){$(s).value=d})}
+  function dateOk(v){
+    if(!v)return false;
+    if(pd(v)<START){toast('Tracking starts on 1 Jan 2027. Pick a date from then.');return false}
+    return true;
+  }
+
+  /* ---------- navigation and clicks ---------- */
+  function changeMonth(n){var t=addMonths(ui.mk,n);if(t<FIRST_MK||t>LAST_MK)return;ui.mk=t;setDates();renderAll()}
+  $('#prevM').addEventListener('click',function(){changeMonth(-1)});
+  $('#nextM').addEventListener('click',function(){changeMonth(1)});
+  var reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function listOf(kind){return kind==='fx'?state.fixed:state.invest}
+  document.addEventListener('click',function(e){
+    var t=e.target,c=t.closest&&t.closest('[data-cat]');
+    if(c){ui.cat=c.getAttribute('data-cat');state.lastCat=ui.cat;save();renderChips();return}
+    var j=t.closest&&t.closest('[data-jump]');
+    if(j){var el=document.getElementById(j.getAttribute('data-jump'));if(el)el.scrollIntoView({behavior:reduce?'auto':'smooth',block:'start'});return}
+    var b=t.closest&&t.closest('[data-del]');
+    if(b){
+      var kind=b.getAttribute('data-del'),arr=kind==='sp'?state.spends:(kind==='inc'?state.income:state.sets);
+      var id=b.getAttribute('data-id'),i=arr.findIndex(function(x){return x.id===id});
+      if(i<0)return;
+      var item=arr.splice(i,1)[0];
+      save();renderAll();
+      toast('Entry removed.',function(){arr.push(item)});
+      return;
+    }
+    var rm=t.closest&&t.closest('[data-rm]');
+    if(rm){
+      var k=rm.getAttribute('data-kind'),fid=rm.getAttribute('data-rm'),list=listOf(k),snap=JSON.stringify(list);
+      var f=list.filter(function(x){return x.id===fid})[0];
+      if(!f)return;
+      if(f.from>=ui.mk){var ix=list.indexOf(f);list.splice(ix,1)}else f.until=addMonths(ui.mk,-1);
+      save();renderAll();
+      toast('Removed from '+monthName(ui.mk)+' onward.',function(){var back=JSON.parse(snap);list.length=0;back.forEach(function(x){list.push(x)})});
+      return;
+    }
+    var ex=t.closest&&t.closest('[data-export]');
+    if(ex)doExport(ex.getAttribute('data-export'));
+  });
+  document.addEventListener('change',function(e){
+    var t=e.target;if(!t.getAttribute)return;
+    var pid=t.getAttribute('data-paid');
+    if(pid){var k=ui.mk+'|'+pid;if(t.checked)state.paid[k]=true;else delete state.paid[k];save();renderAll();return}
+    var fa=t.getAttribute('data-amt');
+    if(fa){
+      var f=listOf(t.getAttribute('data-kind')).filter(function(x){return x.id===fa})[0];
+      if(f){f.hist[ui.mk]=t.value===''?0:num(t.value,getAmt(f.hist,ui.mk));save();renderAll()}
+      return;
+    }
+    var pl=t.getAttribute('data-plan');
+    if(pl){var g=goal(pl);if(g){g.plan[ui.mk]=t.value===''?0:num(t.value,getAmt(g.plan,ui.mk));save();renderAll()}}
+  });
+
+  /* ---------- forms ---------- */
+  $('#spForm').addEventListener('submit',function(e){
+    e.preventDefault();
+    var a=Number($('#spAmt').value),d=$('#spDate').value,cat=ui.cat;
+    if(!(a>0)||!dateOk(d))return;
+    state.spends.push({id:uid(),amount:Math.round(a),date:d,cat:cat,note:$('#spNote').value.trim()});
+    save();renderAll();
+    $('#spAmt').value='';$('#spNote').value='';$('#spDate').value=defaultDate();
+    var msg=inr(a)+' logged under '+cat+'.';
+    if(cat==='Eating Out'){
+      var c=weekStats(weekStart(pd(d)),null).eat,lim=state.settings.eatOut;
+      if(c>lim)msg='Eating Out: '+c+' this week, over your limit of '+lim+'.';
+    }
+    toast(msg);
+    try{$('#spAmt').focus()}catch(x){}
+  });
+  $('#incForm').addEventListener('submit',function(e){
+    e.preventDefault();
+    var a=Number($('#incAmt').value),d=$('#incDate').value;
+    if(!(a>0)||!dateOk(d))return;
+    state.income.push({id:uid(),amount:Math.round(a),date:d,note:$('#incNote').value.trim()});
+    save();renderAll();
+    $('#incAmt').value='';$('#incNote').value='';
+    toast('Added '+inr(a)+' of income.');
+  });
+  $('#setForm').addEventListener('submit',function(e){
+    e.preventDefault();
+    var a=Number($('#setAmt').value),d=$('#setDate').value,gid=$('#setGoal').value;
+    if(!(a>0)||!dateOk(d)||!goal(gid))return;
+    state.sets.push({id:uid(),goal:gid,amount:Math.round(a),date:d,note:$('#setNote').value.trim()});
+    save();renderAll();
+    $('#setAmt').value='';$('#setNote').value='';
+    toast('Set aside '+inr(a)+' for '+goal(gid).name+'.');
+  });
+  $('#fxForm').addEventListener('submit',function(e){
+    e.preventDefault();
+    var a=Number($('#fxAmt').value),cat=$('#fxCat').value,n=$('#fxName').value.trim()||cat;
+    if(!(a>0))return;
+    var h={};h[ui.mk]=Math.round(a);
+    state.fixed.push({id:uid(),name:n,cat:cat,from:ui.mk,until:'',hist:h});
+    save();renderAll();
+    $('#fxName').value='';$('#fxAmt').value='';
+    toast('Added '+n+' from '+monthName(ui.mk)+' onward.');
+  });
+  $('#invForm').addEventListener('submit',function(e){
+    e.preventDefault();
+    var a=Number($('#invAmt').value),n=$('#invName').value.trim();
+    if(!(a>0)||!n)return;
+    var h={};h[ui.mk]=Math.round(a);
+    state.invest.push({id:uid(),name:n,cat:'Investments',from:ui.mk,until:'',hist:h});
+    save();renderAll();
+    $('#invName').value='';$('#invAmt').value='';
+    toast('Added '+n+' from '+monthName(ui.mk)+' onward.');
+  });
+  $('#salary').addEventListener('input',function(){
+    var el=$('#salary');
+    state.salary[ui.mk]=el.value===''?0:num(el.value,getAmt(state.salary,ui.mk));
+    save();renderAll();
+  });
+  function fillSelects(){
+    $('#setGoal').innerHTML=state.goals.map(function(g){return '<option value="'+g.id+'">'+esc(g.name)+'</option>'}).join('');
+    $('#fxCat').innerHTML=FIXCATS.map(function(c){return '<option>'+esc(c)+'</option>'}).join('');
+  }
+
+  /* ---------- google sheets export ---------- */
+  function tsv(rows){return rows.map(function(r){return r.map(function(c){return String(c==null?'':c).replace(/[\t\r\n]+/g,' ')}).join('\t')}).join('\n')}
+  function exMonths(){
+    if($('#exScope').value==='month')return [ui.mk];
+    var end=mkOf(vd());if(ui.mk>end)end=ui.mk;
+    var out=[],mk=FIRST_MK;
+    while(mk<=end&&out.length<60){out.push(mk);mk=addMonths(mk,1)}
+    return out;
+  }
+  function buildExport(kind){
+    var months=exMonths(),inScope=function(date){return months.indexOf(date.slice(0,7))>=0},rows;
+    if(kind==='expenses'){
+      rows=[['Date','Month','Category','Amount','Note']];
+      state.spends.filter(function(x){return inScope(x.date)}).sort(function(a,b){return a.date<b.date?-1:(a.date>b.date?1:0)}).forEach(function(x){rows.push([x.date,x.date.slice(0,7),x.cat,x.amount,x.note])});
+    }else if(kind==='income'){
+      rows=[['Date','Source','Amount']];
+      months.forEach(function(mk){var s=getAmt(state.salary,mk);if(s>0)rows.push([mk+'-01','Salary',s])});
+      state.income.filter(function(x){return inScope(x.date)}).sort(function(a,b){return a.date<b.date?-1:(a.date>b.date?1:0)}).forEach(function(x){rows.push([x.date,x.note||'Other income',x.amount])});
+    }else if(kind==='savings'){
+      rows=[['Date','Goal','Amount','Note']];
+      state.sets.filter(function(x){return inScope(x.date)}).sort(function(a,b){return a.date<b.date?-1:(a.date>b.date?1:0)}).forEach(function(x){rows.push([x.date,goal(x.goal).name,x.amount,x.note])});
+    }else if(kind==='plan'){
+      rows=[['Month','Section','Item','Category','Planned amount','Done','Set aside']];
+      months.forEach(function(mk){
+        activeItems(state.fixed,mk).forEach(function(f){rows.push([mk,'Fixed bill',f.name,f.cat,getAmt(f.hist,mk),state.paid[mk+'|'+f.id]?'Yes':'No',''])});
+        activeItems(state.invest,mk).forEach(function(f){rows.push([mk,'Investment',f.name,'Investments',getAmt(f.hist,mk),state.paid[mk+'|'+f.id]?'Yes':'No',''])});
+        M(mk).rows.forEach(function(r){rows.push([mk,'Savings',r.g.name,'Savings',r.plan,'',r.done])});
+      });
+    }else{
+      rows=[['Month','Income','Fixed bills','Investments','Savings plan','Spending money','Spent','Left']];
+      months.forEach(function(mk){var m=M(mk);rows.push([mk,m.income,m.fixed,m.invest,m.reserved,m.pool,m.spent,m.left])});
+    }
+    return {rows:rows,text:tsv(rows)};
+  }
+  function doExport(kind){
+    var r=buildExport(kind),box=$('#exportBox'),n=r.rows.length-1;
+    box.value=r.text;box.focus();box.select();
+    var names={expenses:'expenses',plan:'bills, investments and savings plan',income:'income',savings:'money set aside',summary:'monthly summary'};
+    var ok=function(){$('#exportMsg').textContent='Copied '+n+' row'+(n===1?'':'s')+' of '+names[kind]+'. Paste into cell A1 of a blank Google Sheets tab.'};
+    var fail=function(){$('#exportMsg').textContent='Could not copy automatically. The text is selected above, so copy it by hand and paste into Google Sheets.'};
+    try{navigator.clipboard.writeText(r.text).then(ok,fail)}catch(e){fail()}
+  }
+
+  /* ---------- settings ---------- */
+  var binds=[
+    ['#sBike',function(){return state.settings.bikePrice},function(v){state.settings.bikePrice=v}],
+    ['#sGear',function(){return state.settings.gear},function(v){state.settings.gear=v}],
+    ['#sEat',function(){return state.settings.eatOut},function(v){state.settings.eatOut=v}],
+    ['#sBikeStart',function(){return goal('bike').start},function(v){goal('bike').start=v}],
+    ['#sTatTarget',function(){return goal('tattoo').target},function(v){goal('tattoo').target=v}],
+    ['#sTatStart',function(){return goal('tattoo').start},function(v){goal('tattoo').start=v}],
+    ['#sLiqTarget',function(){return goal('liquid').target},function(v){goal('liquid').target=v}],
+    ['#sLiqStart',function(){return goal('liquid').start},function(v){goal('liquid').start=v}]
+  ];
+  binds.forEach(function(b){
+    var el=$(b[0]);
+    el.addEventListener('input',function(){b[2](el.value===''?0:num(el.value,b[1]()));save();renderAll()});
+  });
+  $('#sGoal').addEventListener('change',function(){if($('#sGoal').value){state.settings.goalDate=$('#sGoal').value;save();renderAll()}});
+  $('#loanRate').addEventListener('input',function(){state.settings.rate=num($('#loanRate').value,state.settings.rate);save();renderLoan()});
+  $('#loanOverride').addEventListener('input',function(){state.settings.loanOverride=$('#loanOverride').value;save();renderLoan()});
+  function syncInputs(){
+    binds.forEach(function(b){$(b[0]).value=b[1]()});
+    $('#sGoal').value=state.settings.goalDate;
+    $('#loanRate').value=state.settings.rate;
+    $('#loanOverride').value=state.settings.loanOverride;
+    fillSelects();
+  }
+
+  /* ---------- backup and restore ---------- */
+  function say(t){$('#backupMsg').textContent=t}
+  function copyText(text,okMsg){
+    var box=$('#backup');box.value=text;box.focus();box.select();
+    var fail=function(){say('Could not copy automatically. The text is selected, so copy it by hand.')};
+    try{navigator.clipboard.writeText(text).then(function(){say(okMsg)},fail)}catch(e){fail()}
+  }
+  function adopt(obj,msg){
+    state=normalize(obj);ui.cat=state.lastCat;
+    return save().then(function(){syncInputs();renderChips();renderAll();say(msg)});
+  }
+  $('#copyEncBtn').addEventListener('click',function(){
+    saveChain.then(function(){copyText('BFQ1.'+btoa(JSON.stringify(vault)),'Encrypted backup copied. It opens only with your passcode.')});
+  });
+  $('#copyPlainBtn').addEventListener('click',function(){
+    copyText(JSON.stringify(state),'Readable backup copied. Anyone who has it can read your numbers, so keep it private.');
+  });
+  $('#restoreFile').addEventListener('change',function(){
+    var f=this.files&&this.files[0];if(!f)return;
+    var r=new FileReader();
+    r.onload=function(){$('#backup').value=String(r.result||'');say('File loaded. Press Restore from text.')};
+    r.readAsText(f);
+  });
+  $('#restoreBtn').addEventListener('click',function(){
+    var text=$('#backup').value.trim();
+    if(!text){say('Paste a backup into the box first.');return}
+    if(text.indexOf('BFQ1.')===0){
+      var v;
+      try{v=JSON.parse(atob(text.slice(5)))}catch(e){say('That text is not a valid backup. Nothing was changed.');return}
+      var pw=$('#restorePass').value;
+      if(!pw){say('Type the passcode that backup was made with.');return}
+      deriveKey(pw,b64d(v.salt),v.iters).then(function(k){return decryptBlob(k,v)}).then(function(obj){return adopt(obj,'Backup restored.')}).catch(function(){say('Could not open that backup. Check the passcode and the text.')});
+    }else{
+      var p;
+      try{p=JSON.parse(text);if(!p||typeof p!=='object'||!p.settings||!Array.isArray(p.spends))throw new Error('bad')}catch(e){say('That text is not a valid backup. Nothing was changed.');return}
+      adopt(p,'Backup restored.');
+    }
+  });
+  var rTimer=null,armed=false;
+  $('#resetBtn').addEventListener('click',function(){
+    var b=$('#resetBtn');
+    if(!armed){armed=true;b.textContent='Tap again to erase';rTimer=setTimeout(function(){armed=false;b.textContent='Erase everything'},4000);return}
+    try{localStorage.removeItem(VAULT_KEY)}catch(e){}
+    location.reload();
+  });
+  $('#passForm').addEventListener('submit',function(e){
+    e.preventDefault();
+    var a=$('#newPass').value,b=$('#newPass2').value,msg=$('#passMsg');
+    if(a.length<8){msg.textContent='Use at least 8 characters.';return}
+    if(a!==b){msg.textContent='The two passcodes do not match.';return}
+    msg.textContent='Changing passcode…';
+    changePass(a).then(function(){$('#newPass').value='';$('#newPass2').value='';msg.textContent='Passcode changed. Older encrypted backups still need the passcode they were made with.'});
+  });
+  $('#autolock').addEventListener('change',function(){var p=getPrefs();p.autolock=$('#autolock').value;setPrefs(p);bump()});
+
+  /* ---------- onboarding ---------- */
+  function renderOnboard(){
+    var fresh=getAmt(state.salary,FIRST_MK)===0&&!state.spends.length&&!state.income.length&&!state.sets.length&&goalBal(goal('bike'))===0;
+    $('#onboard').hidden=!fresh;
+  }
+  $('#openImport').addEventListener('click',function(){
+    showTab('more');var d=document.querySelector('details.panel');d.open=true;
+    var t=$('#backup');t.scrollIntoView({behavior:reduce?'auto':'smooth',block:'center'});t.focus();
+    say('Paste your starting data here, or choose the file below, then press Restore from text.');
+  });
+
+  /* ---------- lock, vault and auto-lock ---------- */
+  var setupMode=false,idleT=null,hiddenAt=0;
+  function lockMs(){var m=Number(getPrefs().autolock);return (m>0?m:5)*60000}
+  function bump(){if(!state)return;clearTimeout(idleT);idleT=setTimeout(lockNow,lockMs())}
+  function lockNow(){saveChain.then(function(){location.reload()})}
+  $('#lockNow').addEventListener('click',lockNow);
+  ['pointerdown','keydown','scroll'].forEach(function(ev){document.addEventListener(ev,bump,{passive:true})});
+  document.addEventListener('visibilitychange',function(){
+    if(!state)return;
+    if(document.hidden){hiddenAt=Date.now()}
+    else{if(hiddenAt&&Date.now()-hiddenAt>=lockMs())lockNow();hiddenAt=0}
+  });
+  function lockMsg(t){var el=$('#lockMsg');el.textContent=t;el.hidden=!t}
+  function lockBusy(on,label){var b=$('#lockGo');b.disabled=on;b.textContent=on?'Working…':label}
+  function startApp(){
+    ui.cat=state.lastCat;
+    $('#autolock').value=String(getPrefs().autolock||5);
+    syncInputs();setDates();renderChips();renderAll();
+    $('#lock').hidden=true;$('#app').hidden=false;showTab('home');
+    bump();
+    try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
+  }
+  $('#lockForm').addEventListener('submit',function(e){
+    e.preventDefault();
+    var p=$('#lockPass').value;lockMsg('');
+    if(setupMode){
+      if(p.length<8){lockMsg('Use at least 8 characters.');return}
+      if(p!==$('#lockPass2').value){lockMsg('The two passcodes do not match.');return}
+      lockBusy(true);
+      createVault(p).then(function(){$('#lockPass').value='';$('#lockPass2').value='';startApp()},function(){lockBusy(false,'Create passcode');lockMsg('Could not set up encryption on this browser.')});
+    }else{
+      lockBusy(true);
+      unlockVault(p).then(function(){$('#lockPass').value='';startApp()},function(){lockBusy(false,'Unlock');lockMsg('Wrong passcode. Try again.')});
+    }
+  });
+  var eraseArmed=false,eraseT=null;
+  $('#lockErase').addEventListener('click',function(){
+    var b=$('#lockErase');
+    if(!eraseArmed){eraseArmed=true;b.textContent='Tap again to erase all data on this device';eraseT=setTimeout(function(){eraseArmed=false;b.textContent='Forgot the passcode? Erase everything and start over'},4000);return}
+    try{localStorage.removeItem(VAULT_KEY)}catch(e){}
+    location.reload();
+  });
+  (function init(){
+    if(!(window.crypto&&crypto.subtle)){
+      $('#lockTitle').textContent='Cannot start';
+      $('#lockText').textContent='This browser cannot encrypt your data here. Open the app from its https address, or from the file on your computer.';
+      $('#lockForm').hidden=true;return;
+    }
+    var has=false;
+    try{has=!!localStorage.getItem(VAULT_KEY)}catch(e){canSave=false}
+    setupMode=!has;
+    if(setupMode){
+      $('#lockTitle').textContent='Create a passcode';
+      $('#lockText').textContent='Your data is encrypted with this passcode and never leaves this device. If you forget it, the data cannot be recovered. Use at least 8 characters; a phrase of several words is best.';
+      $('#lockPassLabel').textContent='New passcode';
+      $('#lockPass').setAttribute('autocomplete','new-password');
+      $('#lockPass2Wrap').hidden=false;$('#lockPass2').required=true;
+      $('#lockGo').textContent='Create passcode';
+    }else{
+      $('#lockTitle').textContent='Unlock';
+      $('#lockText').textContent='Enter your passcode to open your tracker.';
+      $('#lockErase').hidden=false;
+    }
+    if(!canSave)lockMsg('This browser is blocking storage, so nothing can be saved here.');
+    try{$('#lockPass').focus()}catch(e){}
+    if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){navigator.serviceWorker.register('sw.js').catch(function(){})}
+  })();
+})();
