@@ -2,7 +2,7 @@
 (function(){
   'use strict';
   var VAULT_KEY='bfq.vault',PREFS_KEY='bfq.prefs',ITERS=600000;
-  var DAY=864e5,START=new Date(2027,0,1),FIRST_MK='2027-01',LAST_MK='2028-12';
+  var DAY=864e5,START=new Date(2026,11,1),FIRST_MK='2026-12',LAST_MK='2028-12';
   var VARCATS=['Grocery','Cigarettes','Alcohol','Going Out','Eating Out','Transport','Petrol','Snacks','Weed','Other (Variable)'];
   var FIXCATS=['Rent','Electricity','Water','WiFi','Phone Bills','Drum Classes','Cook','Cleaning','Subscriptions','Other (Fixed)'];
   var INVCATS=['Investments'];
@@ -12,11 +12,11 @@
   var DEF={
     v:3,
     settings:{bikePrice:345000,gear:25000,goalDate:'2027-06-30',eatOut:1,rate:10,loanOverride:''},
-    salary:{'2027-01':0},
+    salary:{'2026-12':0},
     goals:[
-      {id:'bike',name:'Bike fund',start:0,target:0,plan:{'2027-01':0}},
-      {id:'tattoo',name:'Tattoo fund',start:0,target:0,plan:{'2027-01':0}},
-      {id:'liquid',name:'Retirement / liquid cash',start:0,target:0,plan:{'2027-01':0}}
+      {id:'bike',name:'Bike fund',start:0,target:0,plan:{'2026-12':0}},
+      {id:'tattoo',name:'Tattoo fund',start:0,target:0,plan:{'2026-12':0}},
+      {id:'liquid',name:'Retirement / liquid cash',start:0,target:0,plan:{'2026-12':0}}
     ],
     fixed:FIXCATS.map(function(c,i){return mk1('f'+i,c,c,0)}),
     invest:[mk1('i_sip','SIPs','Investments',0),mk1('i_ppf','PPF','Investments',0),mk1('i_stk','Stocks','Investments',0)],
@@ -203,7 +203,7 @@
     $('#prevM').disabled=ui.mk<=FIRST_MK;
     $('#nextM').disabled=ui.mk>=LAST_MK;
     var pn=$('#previewNote');
-    if(today()<START){pn.hidden=false;pn.textContent='Tracking starts on 1 January 2027. Until then this is a preview, and new entries are dated from that day.'}
+    if(today()<START){pn.hidden=false;pn.textContent='Tracking starts on 1 December 2026. Until then this is a preview, and new entries are dated from that day.'}
     else pn.hidden=true;
   }
   var ICON={
@@ -503,7 +503,7 @@
   function setDates(){var d=defaultDate();['#spDate','#incDate','#setDate'].forEach(function(s){$(s).value=d})}
   function dateOk(v){
     if(!v)return false;
-    if(pd(v)<START){toast('Tracking starts on 1 Jan 2027. Pick a date from then.');return false}
+    if(pd(v)<START){toast('Tracking starts on 1 Dec 2026. Pick a date from then.');return false}
     return true;
   }
 
