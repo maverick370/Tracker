@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; manifest-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; manifest-src 'self'; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
 <title>Bike fund quest</title>
 <meta name="theme-color" content="#EDF0EE" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111614" media="(prefers-color-scheme: dark)">
@@ -171,7 +171,7 @@
     </div>
 
     <div class="view" id="v-more" hidden>
-      <p class="sub" style="margin-top:18px">Everything you enter is encrypted with your passcode and stays on this device. This app makes no network requests.</p>
+      <p class="sub" style="margin-top:18px">Everything you enter is encrypted with your passcode and stays on this device. The app goes online only if you turn on the Google Sheet backup below.</p>
       <section id="sec-income">
     <div class="sh"><h2>Money in</h2><span class="tot" id="incTot"></span></div>
     <div class="inline">
@@ -205,9 +205,27 @@
     <p class="sub" id="streakLine"></p>
     <div class="badges" id="badges"></div>
   </section>
+      <section id="sec-gsync">
+    <div class="sh"><h2>Google Sheet backup</h2></div>
+    <p class="sub">Keeps a readable copy of everything in a Google Sheet that you own, with a new tab for each month. If this browser's data is ever cleared, you can restore from the sheet. The copy in the sheet is not encrypted, so protect your Google account with 2-step verification.</p>
+    <form id="syForm">
+      <label for="syUrl">Web app address from your script</label>
+      <input id="syUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec">
+      <label for="syKey">Secret phrase (the same one you put in the script)</label>
+      <input id="syKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <label class="chk" for="syOn"><input id="syOn" type="checkbox"> Back up automatically after every change</label>
+      <div class="btnrow">
+        <button type="submit">Save</button>
+        <button type="button" class="ghost" id="syNow">Back up now</button>
+        <button type="button" class="ghost" id="syRestore">Restore from Google Sheet</button>
+      </div>
+    </form>
+    <p class="sub" id="syStatus" role="status"></p>
+    <p class="sub" id="syMsg" role="status"></p>
+  </section>
       <section id="sec-sheets">
-    <div class="sh"><h2>Google Sheets</h2></div>
-    <p class="sub">This page can't write into Google Sheets by itself, and nothing leaves your device until you paste. Press a button to copy a table, open a Google Sheet, click cell A1 of a blank tab and paste. Do it once a month for a running record.</p>
+    <div class="sh"><h2>Copy and paste to Sheets</h2></div>
+    <p class="sub">A manual option that works without the automatic backup. Press a button to copy a table, open a Google Sheet, click cell A1 of a blank tab and paste. Do it once a month for a running record.</p>
     <label for="exScope">Which months</label>
     <select id="exScope">
       <option value="all">All months so far</option>

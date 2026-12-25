@@ -263,3 +263,6 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .wkh .tt{font-family:var(--f-display);font-weight:700;font-size:24px;text-transform:uppercase;line-height:1.1}
 .amt::-webkit-outer-spin-button,.amt::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .amt{-moz-appearance:textfield;appearance:textfield}
+
+.chk{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--fg);margin:14px 0 4px}
+.chk input{width:20px;height:20px;margin:0;flex:0 0 auto}

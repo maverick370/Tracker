@@ -3,7 +3,7 @@ BIKE FUND QUEST - your own money app
 
 What it is
 - A small app that runs entirely on your own device. No account, no server, no tracking.
-- Your numbers are encrypted with a passcode you choose. The app makes no network requests.
+- Your numbers are encrypted with a passcode you choose. The app goes online only if you turn on the optional Google Sheet backup.
 - It is just a few files in this folder. Nothing in here contains your personal numbers.
 
 Try it on a computer (2 minutes)
@@ -35,9 +35,11 @@ Keeping your data safe
   or cleared browser data means a fresh start, so restore from a backup.
 - A short PIN only stops casual snooping. A long phrase protects you much better.
 
-Google Sheets
-Settings, Google Sheets: press a button to copy a table, then paste into cell A1 of a
-sheet. There is no automatic sync, because that would send your data to another service.
+Google Sheet backup (optional)
+More, Google Sheet backup. It sends a readable copy of your data to a Google Sheet you own,
+through a small script you add to that sheet yourself. See GOOGLE-SHEET-SETUP.txt.
+There is also a manual copy-and-paste export under More if you prefer not to turn it on.
 
 Updating the app later
-Replace the files on your host. In sw.js, change 'bfq-v1' to 'bfq-v2' so phones pick up the new version.
+Replace the files on your host. In sw.js, change the number in CACHE (for example 'bfq-v5'
+to 'bfq-v6') so phones pick up the new version.

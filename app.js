@@ -2,6 +2,7 @@
 (function(){
   'use strict';
   var VAULT_KEY='bfq.vault',PREFS_KEY='bfq.prefs',ITERS=600000;
+  var SYNC_RE=/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
   var DAY=864e5,START=new Date(2026,11,1),FIRST_MK='2026-12',LAST_MK='2028-12';
   var VARCATS=['Grocery','Cigarettes','Alcohol','Going Out','Eating Out','Transport','Petrol','Snacks','Weed','Other (Variable)'];
   var FIXCATS=['Rent','Electricity','Water','WiFi','Phone Bills','Drum Classes','Cook','Cleaning','Subscriptions','Other (Fixed)'];
@@ -20,7 +21,8 @@
     ],
     fixed:FIXCATS.map(function(c,i){return mk1('f'+i,c,c,0)}),
     invest:[mk1('i_sip','SIPs','Investments',0),mk1('i_ppf','PPF','Investments',0),mk1('i_stk','Stocks','Investments',0)],
-    income:[],spends:[],sets:[],paid:{},lastCat:'Grocery'
+    income:[],spends:[],sets:[],paid:{},lastCat:'Grocery',
+    sync:{url:'',secret:'',enabled:false}
   };
 
   var $=function(s){return document.querySelector(s)};
@@ -77,6 +79,7 @@
       if(p.paid&&typeof p.paid==='object')Object.keys(p.paid).forEach(function(k){if(p.paid[k]===true)st.paid[k]=true});
       if(VARCATS.indexOf(p.lastCat)>=0)st.lastCat=p.lastCat;
     }
+    if(p.sync&&typeof p.sync==='object')st.sync={url:(typeof p.sync.url==='string'&&SYNC_RE.test(p.sync.url))?p.sync.url:'',secret:String(p.sync.secret||'').slice(0,200),enabled:p.sync.enabled===true};
     if(Array.isArray(p.income))st.income=p.income.filter(validEntry).map(function(x){return {id:String(x.id||uid()),amount:x.amount,date:x.date,note:String(x.note||'').slice(0,60)}});
     if(Array.isArray(p.spends))st.spends=p.spends.filter(validEntry).map(function(x){
       var c=VARCATS.indexOf(x.cat)>=0?x.cat:(CATMAP[x.cat]||'Other (Variable)');
@@ -106,6 +109,7 @@
         vault.iv=b64e(iv);vault.ct=b64e(ct);
         try{localStorage.setItem(VAULT_KEY,JSON.stringify(vault));canSave=true}catch(err){canSave=false}
         $('#saveWarn').hidden=canSave;
+        scheduleSync();
       });
     }).catch(function(){canSave=false;$('#saveWarn').hidden=false});
     return saveChain;
@@ -685,6 +689,8 @@
     $('#sGoal').value=state.settings.goalDate;
     $('#loanRate').value=state.settings.rate;
     $('#loanOverride').value=state.settings.loanOverride;
+    $('#syUrl').value=state.sync.url;$('#syKey').value=state.sync.secret;$('#syOn').checked=state.sync.enabled;
+    renderSyncStatus();
     fillSelects();
   }
 
@@ -695,15 +701,18 @@
     var fail=function(){say('Could not copy automatically. The text is selected, so copy it by hand.')};
     try{navigator.clipboard.writeText(text).then(function(){say(okMsg)},fail)}catch(e){fail()}
   }
-  function adopt(obj,msg){
+  function adopt(obj,msg,sayFn,sync){
+    var keep=state.sync;
     state=normalize(obj);ui.cat=state.lastCat;
-    return save().then(function(){syncInputs();renderChips();renderAll();say(msg)});
+    state.sync=sync||(keep&&keep.url?keep:state.sync);
+    return save().then(function(){syncInputs();renderChips();renderAll();(sayFn||say)(msg)});
   }
   $('#copyEncBtn').addEventListener('click',function(){
     saveChain.then(function(){copyText('BFQ1.'+btoa(JSON.stringify(vault)),'Encrypted backup copied. It opens only with your passcode.')});
   });
   $('#copyPlainBtn').addEventListener('click',function(){
-    copyText(JSON.stringify(state),'Readable backup copied. Anyone who has it can read your numbers, so keep it private.');
+    var plain=clone(state);delete plain.sync;
+    copyText(JSON.stringify(plain),'Readable backup copied. Anyone who has it can read your numbers, so keep it private.');
   });
   $('#restoreFile').addEventListener('change',function(){
     var f=this.files&&this.files[0];if(!f)return;
@@ -743,6 +752,124 @@
   });
   $('#autolock').addEventListener('change',function(){var p=getPrefs();p.autolock=$('#autolock').value;setPrefs(p);bump()});
 
+  /* ---------- google sheet backup ---------- */
+  var MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  function tabName(mk){var p=mk.split('-');return MON[+p[1]-1]+' '+p[0]}
+  function byDateAsc(a,b){return a.date<b.date?-1:(a.date>b.date?1:(a.id<b.id?-1:(a.id>b.id?1:0)))}
+  function syncOn(){return !!(state&&state.sync&&state.sync.enabled&&SYNC_RE.test(state.sync.url)&&state.sync.secret.length>=12)}
+  function monthTab(mk){
+    var m=M(mk),rows=[],bold=[],n;
+    function head(t){bold.push(rows.length);rows.push([t])}
+    function cols(a){bold.push(rows.length);rows.push(a)}
+    function gap(){rows.push([])}
+    head(tabName(mk));
+    rows.push(['Salary',m.sal]);rows.push(['Other income',m.other]);rows.push(['Fixed bills',m.fixed]);
+    rows.push(['Investments',m.invest]);rows.push(['Savings plan (set aside)',m.reserved]);
+    rows.push(['Spending money for the month',m.pool]);rows.push(['Spent so far',m.spent]);rows.push(['Left',m.left]);
+    gap();head('EXPENSES');cols(['Date','Category','Amount','Note']);
+    state.spends.filter(function(x){return x.date.slice(0,7)===mk}).sort(byDateAsc).forEach(function(x){rows.push([x.date,x.cat,x.amount,x.note])});
+    gap();head('OTHER INCOME');cols(['Date','Note','Amount']);
+    state.income.filter(function(x){return x.date.slice(0,7)===mk}).sort(byDateAsc).forEach(function(x){rows.push([x.date,x.note||'Other income',x.amount])});
+    gap();head('FIXED BILLS');cols(['Bill','Category','Planned','Done']);
+    m.fxItems.forEach(function(f){rows.push([f.name,f.cat,getAmt(f.hist,mk),state.paid[mk+'|'+f.id]?'Yes':'No'])});
+    gap();head('INVESTMENTS');cols(['Item','Planned','Done']);
+    m.ivItems.forEach(function(f){rows.push([f.name,getAmt(f.hist,mk),state.paid[mk+'|'+f.id]?'Yes':'No'])});
+    gap();head('SAVINGS GOALS');cols(['Goal','Planned this month','Set aside this month']);
+    m.rows.forEach(function(r){rows.push([r.g.name,r.plan,r.done])});
+    gap();head('MONEY SET ASIDE');cols(['Date','Goal','Amount','Note']);
+    state.sets.filter(function(x){return x.date.slice(0,7)===mk}).sort(byDateAsc).forEach(function(x){rows.push([x.date,goal(x.goal).name,x.amount,x.note])});
+    return {tab:tabName(mk),rows:rows,bold:bold};
+  }
+  function syncMonths(){
+    var end=mkOf(vd()),mk;
+    state.spends.concat(state.income,state.sets).forEach(function(x){var k=x.date.slice(0,7);if(k>end)end=k});
+    if(end>LAST_MK)end=LAST_MK;
+    var out=[];mk=FIRST_MK;
+    while(mk<=end&&out.length<60){out.push(mk);mk=addMonths(mk,1)}
+    return out;
+  }
+  function buildSyncBody(){
+    mc={};
+    var months=syncMonths(),sum=[['Month','Income','Fixed bills','Investments','Savings plan','Spending money','Spent','Left']];
+    months.forEach(function(mk){var m=M(mk);sum.push([tabName(mk),m.income,m.fixed,m.invest,m.reserved,m.pool,m.spent,m.left])});
+    var copy=clone(state);delete copy.sync;
+    return {secret:state.sync.secret,action:'sync',months:months.map(monthTab),summary:{tab:'Summary',rows:sum,bold:[0]},backup:JSON.stringify(copy)};
+  }
+  function callSheet(url,body){
+    var ctl=typeof AbortController==='function'?new AbortController():null,t=ctl?setTimeout(function(){ctl.abort()},60000):0;
+    return fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},credentials:'omit',redirect:'follow',body:JSON.stringify(body),signal:ctl?ctl.signal:undefined})
+      .then(function(r){clearTimeout(t);return r.text()})
+      .then(function(txt){try{return JSON.parse(txt)}catch(e){throw new Error('unreadable reply')}});
+  }
+  function whenStr(ts){try{return new Date(ts).toLocaleString([], {day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}catch(e){return ''}}
+  function renderSyncStatus(){
+    var el=$('#syStatus');if(!el||!state)return;
+    if(!syncOn()){el.textContent=(state.sync&&state.sync.url)?'Paused. Tick the box and press Save to turn it on.':'Not turned on yet.';return}
+    var p=getPrefs(),l=p.lastSync,s='';
+    if(l)s=(l.ok?'Last backed up ':'Last attempt ')+whenStr(l.t)+'. '+(l.ok?'':l.msg+' ');
+    if(p.syncDirty&&!(l&&!l.ok))s+='Changes waiting to be backed up.';
+    else if(l&&l.ok)s+='Everything is backed up.';
+    el.textContent=s||'Turned on. Waiting for the first backup.';
+  }
+  function setLast(ok,msg){var p=getPrefs();p.lastSync={t:Date.now(),ok:ok,msg:msg};if(ok)p.syncDirty=false;setPrefs(p);renderSyncStatus()}
+  var syncing=false,syncAgain=false,syncTimer=null;
+  function scheduleSync(){
+    if(!syncOn())return;
+    var p=getPrefs();p.syncDirty=true;setPrefs(p);renderSyncStatus();
+    clearTimeout(syncTimer);syncTimer=setTimeout(function(){runSync()},8000);
+  }
+  function runSync(){
+    if(!syncOn())return Promise.resolve();
+    clearTimeout(syncTimer);
+    if(navigator.onLine===false){renderSyncStatus();return Promise.resolve()}
+    if(syncing){syncAgain=true;return Promise.resolve()}
+    syncing=true;
+    return saveChain.then(function(){return callSheet(state.sync.url,buildSyncBody())}).then(function(j){
+      if(j&&j.ok)setLast(true,'');
+      else setLast(false,'The sheet said: '+(j&&j.error?j.error:'no reason given')+'. Check that the secret phrase matches the one in the script.');
+    }).catch(function(){
+      setLast(false,'Could not confirm. Open your sheet to check. The app will try again.');
+    }).then(function(){syncing=false;if(syncAgain){syncAgain=false;scheduleSync()}});
+  }
+  $('#syForm').addEventListener('submit',function(e){
+    e.preventDefault();
+    var url=$('#syUrl').value.trim(),key=$('#syKey').value,on=$('#syOn').checked,msg=$('#syMsg');
+    if(!url&&!on){state.sync={url:'',secret:'',enabled:false};save();renderSyncStatus();msg.textContent='Saved. Backup is off.';return}
+    if(!SYNC_RE.test(url)){msg.textContent='That address does not look right. It should start with https://script.google.com/macros/s/ and end with /exec.';return}
+    if(key.length<12){msg.textContent='The secret phrase must be at least 12 characters, the same one you put in the script.';return}
+    state.sync={url:url,secret:key,enabled:on};
+    save().then(function(){
+      if(on){msg.textContent='Saved. Backing up now…';return runSync().then(function(){var l=getPrefs().lastSync;msg.textContent=l&&l.ok?'Done. Open your Google Sheet to see the tabs.':'Saved, but the first backup could not be confirmed. Open your sheet to check.'})}
+      msg.textContent='Saved. Backup is paused.';renderSyncStatus();
+    });
+  });
+  $('#syNow').addEventListener('click',function(){
+    var msg=$('#syMsg');
+    if(!syncOn()){msg.textContent='Fill in the address and secret phrase, tick the box and press Save first.';return}
+    msg.textContent='Backing up…';
+    runSync().then(function(){var l=getPrefs().lastSync;msg.textContent=l&&l.ok?'Done. Everything is backed up.':'Could not confirm. Open your sheet to check.'});
+  });
+  var syArmed=false,syT=null;
+  $('#syRestore').addEventListener('click',function(){
+    var b=$('#syRestore'),msg=$('#syMsg'),url=$('#syUrl').value.trim(),key=$('#syKey').value;
+    if(!SYNC_RE.test(url)||key.length<12){msg.textContent='Enter the web app address and the secret phrase above first.';return}
+    if(!syArmed){syArmed=true;b.textContent='Tap again to replace this app\u2019s data';msg.textContent='This replaces what is in the app now with the copy in your Google Sheet.';syT=setTimeout(function(){syArmed=false;b.textContent='Restore from Google Sheet'},5000);return}
+    clearTimeout(syT);syArmed=false;b.textContent='Restore from Google Sheet';
+    msg.textContent='Fetching your backup…';
+    callSheet(url,{secret:key,action:'restore'}).then(function(j){
+      if(!j||!j.ok){msg.textContent='The sheet said: '+(j&&j.error?j.error:'no reason given')+'.';return}
+      var obj;
+      try{obj=JSON.parse(j.backup);if(!obj||typeof obj!=='object'||!obj.settings||!Array.isArray(obj.spends))throw new Error('bad')}catch(err){msg.textContent='The sheet has no usable backup yet. Nothing was changed.';return}
+      return adopt(obj,'Restored the copy saved '+(j.at?whenStr(j.at):'earlier')+'. Backup is turned on.',function(t){msg.textContent=t},{url:url,secret:key,enabled:true});
+    }).catch(function(){msg.textContent='Could not reach your sheet. Check the address and your internet. Nothing was changed.'});
+  });
+  document.addEventListener('visibilitychange',function(){
+    if(!state||!syncOn())return;
+    if(document.hidden){if(getPrefs().syncDirty)runSync()}
+    else if(getPrefs().syncDirty)scheduleSync();
+  });
+  window.addEventListener('online',function(){if(state&&syncOn()&&getPrefs().syncDirty)runSync()});
+
   /* ---------- onboarding ---------- */
   function renderOnboard(){
     var fresh=getAmt(state.salary,FIRST_MK)===0&&!state.spends.length&&!state.income.length&&!state.sets.length&&goalBal(goal('bike'))===0;
@@ -774,6 +901,7 @@
     syncInputs();setDates();renderChips();renderAll();
     $('#lock').hidden=true;$('#app').hidden=false;showTab('home');
     bump();
+    if(syncOn()&&getPrefs().syncDirty)scheduleSync();
     try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
   }
   $('#lockForm').addEventListener('submit',function(e){
