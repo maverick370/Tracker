@@ -806,6 +806,10 @@
       .then(function(r){clearTimeout(t);return r.text()})
       .then(function(txt){try{return JSON.parse(txt)}catch(e){throw new Error('unreadable reply')}});
   }
+  function parseCode(c){
+    if(c.indexOf('BFQS.')!==0)return null;
+    try{var o=JSON.parse(decodeURIComponent(escape(atob(c.slice(5)))));return(SYNC_RE.test(o.u)&&String(o.s).length>=12)?{url:o.u,secret:String(o.s)}:null}catch(e){return null}
+  }
   function whenStr(ts){try{return new Date(ts).toLocaleString([], {day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}catch(e){return ''}}
   function renderSyncStatus(){
     var el=$('#syStatus');if(!el||!state)return;
@@ -853,6 +857,13 @@
     if(!syncOn()){msg.textContent='Fill in the address and secret phrase, tick the box and press Save first.';return}
     msg.textContent='Backing up…';
     runSync().then(function(){var l=getPrefs().lastSync;msg.textContent=l&&l.ok?'Done. Everything is backed up.':'Could not confirm. Open your sheet to check.'});
+  });
+  $('#syCode').addEventListener('click',function(){
+    var msg=$('#syMsg');
+    if(!state.sync.url||!state.sync.secret){msg.textContent='Save the address and secret phrase first.';return}
+    var code='BFQS.'+btoa(unescape(encodeURIComponent(JSON.stringify({u:state.sync.url,s:state.sync.secret}))));
+    var ok=function(){msg.textContent='Setup code copied. Paste it into a note to yourself or message it to your phone. It contains your secret phrase, so do not share it.'};
+    try{navigator.clipboard.writeText(code).then(ok,function(){msg.textContent='Could not copy automatically.'})}catch(e){msg.textContent='Could not copy automatically.'}
   });
   var syArmed=false,syT=null;
   $('#syRestore').addEventListener('click',function(){
@@ -915,7 +926,21 @@
     if(setupMode){
       if(p.length<8){lockMsg('Use at least 8 characters.');return}
       if(p!==$('#lockPass2').value){lockMsg('The two passcodes do not match.');return}
+      var code=$('#lockCode').value.trim(),url=$('#lockUrl').value.trim(),key=$('#lockKey').value,cfg=null;
+      if(code){cfg=parseCode(code);if(!cfg){lockMsg('That setup code is not valid. Copy it again from the other device.');return}}
+      else if(url||key){if(!SYNC_RE.test(url)||key.length<12){lockMsg('Check the web app address and the secret phrase (at least 12 characters).');return}cfg={url:url,secret:key}}
       lockBusy(true);
+      if(cfg){
+        callSheet(cfg.url,{secret:cfg.secret,action:'restore'}).then(function(r){
+          if(!r||!r.ok)throw new Error('The sheet said: '+(r&&r.error?r.error:'no reason given')+'.');
+          var obj;try{obj=JSON.parse(r.backup);if(!obj||!obj.settings||!Array.isArray(obj.spends))throw 0}catch(x){throw new Error('The sheet has no usable backup yet.')}
+          return createVault(p).then(function(){return adopt(obj,'',function(){},{url:cfg.url,secret:cfg.secret,enabled:true})});
+        }).then(function(){$('#lockPass').value='';$('#lockPass2').value='';startApp()},function(err){
+          lockBusy(false,'Create passcode');
+          lockMsg((err&&err.message&&/^The sheet/.test(err.message))?err.message+' Nothing was changed.':'Could not reach your sheet. Check the address, the secret phrase and your internet. Nothing was changed.');
+        });
+        return;
+      }
       createVault(p).then(function(){$('#lockPass').value='';$('#lockPass2').value='';startApp()},function(){lockBusy(false,'Create passcode');lockMsg('Could not set up encryption on this browser.')});
     }else{
       lockBusy(true);
@@ -925,7 +950,7 @@
   var eraseArmed=false,eraseT=null;
   $('#lockErase').addEventListener('click',function(){
     var b=$('#lockErase');
-    if(!eraseArmed){eraseArmed=true;b.textContent='Tap again to erase all data on this device';eraseT=setTimeout(function(){eraseArmed=false;b.textContent='Forgot the passcode? Erase everything and start over'},4000);return}
+    if(!eraseArmed){eraseArmed=true;b.textContent='Tap again to erase all data on this device';eraseT=setTimeout(function(){eraseArmed=false;b.textContent='Forgot the passcode? Erase this device and restore from your Google Sheet'},4000);return}
     try{localStorage.removeItem(VAULT_KEY)}catch(e){}
     location.reload();
   });
@@ -940,10 +965,10 @@
     setupMode=!has;
     if(setupMode){
       $('#lockTitle').textContent='Create a passcode';
-      $('#lockText').textContent='Your data is encrypted with this passcode and never leaves this device. If you forget it, the data cannot be recovered. Use at least 8 characters; a phrase of several words is best.';
+      $('#lockText').textContent='Your data is encrypted on this device with this passcode. Use at least 8 characters; a phrase of several words is best. Using a new phone or browser, or forgot the old passcode? Open the restore option below to bring your data back from your Google Sheet.';
       $('#lockPassLabel').textContent='New passcode';
       $('#lockPass').setAttribute('autocomplete','new-password');
-      $('#lockPass2Wrap').hidden=false;$('#lockPass2').required=true;
+      $('#lockPass2Wrap').hidden=false;$('#lockPass2').required=true;$('#lockRestore').hidden=false;
       $('#lockGo').textContent='Create passcode';
     }else{
       $('#lockTitle').textContent='Unlock';

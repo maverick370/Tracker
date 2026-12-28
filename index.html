@@ -28,10 +28,20 @@
         <label for="lockPass2">Type it again</label>
         <input id="lockPass2" type="password" autocomplete="new-password">
       </div>
+      <details id="lockRestore" class="lockdet" hidden>
+        <summary>Already use the app? Restore from your Google Sheet</summary>
+        <label for="lockCode">Setup code (More, then Google Sheet backup, on a device that already works)</label>
+        <input id="lockCode" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <p class="sub">No setup code? Enter these two instead.</p>
+        <label for="lockUrl">Web app address</label>
+        <input id="lockUrl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec">
+        <label for="lockKey">Secret phrase</label>
+        <input id="lockKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </details>
       <button type="submit" id="lockGo" class="logbtn">Unlock</button>
     </form>
     <p class="msg-bad" id="lockMsg" role="alert" hidden></p>
-    <button type="button" class="mini" id="lockErase" hidden>Forgot the passcode? Erase everything and start over</button>
+    <button type="button" class="mini" id="lockErase" hidden>Forgot the passcode? Erase this device and restore from your Google Sheet</button>
   </div>
 </main>
 <div class="wrap" id="app" hidden>
@@ -208,6 +218,7 @@
         <button type="submit">Save</button>
         <button type="button" class="ghost" id="syNow">Back up now</button>
         <button type="button" class="ghost" id="syRestore">Restore from Google Sheet</button>
+        <button type="button" class="ghost" id="syCode">Copy setup code for another device</button>
       </div>
     </form>
     <p class="sub" id="syStatus" role="status"></p>
