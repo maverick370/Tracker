@@ -269,3 +269,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .logrow{display:flex;gap:10px;margin-top:16px}
 .logrow button{margin:0;flex:1}
 .logrow .logbtn{flex:2}
+
+.locktabs{display:flex;gap:8px;margin:14px 0 4px}
+.lt{flex:1;margin:0;padding:10px 8px;font-size:14px;font-weight:600;background:transparent;color:var(--accent);border:1px solid var(--line);border-radius:10px}
+.lt.on{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}

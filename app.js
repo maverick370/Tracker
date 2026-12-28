@@ -132,6 +132,7 @@
     var salt=crypto.getRandomValues(new Uint8Array(16));
     return deriveKey(pass,salt,ITERS).then(function(k){vaultKey=k;vault.salt=b64e(salt);vault.iters=ITERS;return save()});
   }
+  function notePin(p){var q=getPrefs();q.pin=/^\d+$/.test(p);setPrefs(q)}
   function getPrefs(){try{return JSON.parse(localStorage.getItem(PREFS_KEY))||{}}catch(e){return {}}}
   function setPrefs(p){try{localStorage.setItem(PREFS_KEY,JSON.stringify(p))}catch(e){}}
 
@@ -724,10 +725,10 @@
   $('#passForm').addEventListener('submit',function(e){
     e.preventDefault();
     var a=$('#newPass').value,b=$('#newPass2').value,msg=$('#passMsg');
-    if(a.length<8){msg.textContent='Use at least 8 characters.';return}
+    if(a.length<4){msg.textContent='Use at least 4 characters.';return}
     if(a!==b){msg.textContent='The two passcodes do not match.';return}
     msg.textContent='Changing passcode…';
-    changePass(a).then(function(){$('#newPass').value='';$('#newPass2').value='';msg.textContent='Passcode changed. Older encrypted backups still need the passcode they were made with.'});
+    notePin(a);changePass(a).then(function(){$('#newPass').value='';$('#newPass2').value='';msg.textContent='Passcode changed. Older encrypted backups still need the passcode they were made with.'});
   });
   $('#autolock').addEventListener('change',function(){var p=getPrefs();p.autolock=$('#autolock').value;setPrefs(p);bump()});
 
@@ -873,7 +874,7 @@
   });
 
   /* ---------- lock, vault and auto-lock ---------- */
-  var setupMode=false,idleT=null,hiddenAt=0;
+  var setupMode=false,lockMode='new',idleT=null,hiddenAt=0;
   function lockMs(){var m=Number(getPrefs().autolock);return (m>0?m:5)*60000}
   function bump(){if(!state)return;clearTimeout(idleT);idleT=setTimeout(lockNow,lockMs())}
   function lockNow(){saveChain.then(function(){location.reload()})}
@@ -899,36 +900,56 @@
     e.preventDefault();
     var p=$('#lockPass').value;lockMsg('');
     if(setupMode){
-      if(p.length<8){lockMsg('Use at least 8 characters.');return}
+      if(p.length<4){lockMsg('Use at least 4 digits.');return}
       if(p!==$('#lockPass2').value){lockMsg('The two passcodes do not match.');return}
       var code=$('#lockCode').value.trim(),url=$('#lockUrl').value.trim(),key=$('#lockKey').value,cfg=null;
-      if(code){cfg=parseCode(code);if(!cfg){lockMsg('That setup code is not valid. Copy it again from the other device.');return}}
-      else if(url||key){if(!SYNC_RE.test(url)||key.length<12){lockMsg('Check the web app address and the secret phrase (at least 12 characters).');return}cfg={url:url,secret:key}}
+      if(lockMode==='restore'){
+        if(code){cfg=parseCode(code);if(!cfg){lockMsg('That setup code is not valid. Copy it again from the other device.');return}}
+        else if(url||key){if(!SYNC_RE.test(url)||key.length<12){lockMsg('Check the web app address and the secret phrase (at least 12 characters).');return}cfg={url:url,secret:key}}
+        else{lockMsg('Paste your setup code first.');return}
+      }
       lockBusy(true);
       if(cfg){
         callSheet(cfg.url,{secret:cfg.secret,action:'restore'}).then(function(r){
           if(!r||!r.ok)throw new Error('The sheet said: '+(r&&r.error?r.error:'no reason given')+'.');
           var obj;try{obj=JSON.parse(r.backup);if(!obj||!obj.settings||!Array.isArray(obj.spends))throw 0}catch(x){throw new Error('The sheet has no usable backup yet.')}
-          return createVault(p).then(function(){return adopt(obj,'',function(){},{url:cfg.url,secret:cfg.secret,enabled:true})});
+          notePin(p);return createVault(p).then(function(){return adopt(obj,'',function(){},{url:cfg.url,secret:cfg.secret,enabled:true})});
         }).then(function(){$('#lockPass').value='';$('#lockPass2').value='';startApp()},function(err){
-          lockBusy(false,'Create passcode');
+          lockBusy(false,lockMode==='restore'?'Restore my data':'Create PIN');
           lockMsg((err&&err.message&&/^The sheet/.test(err.message))?err.message+' Nothing was changed.':'Could not reach your sheet. Check the address, the secret phrase and your internet. Nothing was changed.');
         });
         return;
       }
-      createVault(p).then(function(){$('#lockPass').value='';$('#lockPass2').value='';startApp()},function(){lockBusy(false,'Create passcode');lockMsg('Could not set up encryption on this browser.')});
+      notePin(p);createVault(p).then(function(){$('#lockPass').value='';$('#lockPass2').value='';startApp()},function(){lockBusy(false,'Create PIN');lockMsg('Could not set up encryption on this browser.')});
     }else{
       lockBusy(true);
-      unlockVault(p).then(function(){$('#lockPass').value='';startApp()},function(){lockBusy(false,'Unlock');lockMsg('Wrong passcode. Try again.')});
+      unlockVault(p).then(function(){$('#lockPass').value='';startApp()},function(){lockBusy(false,'Unlock');lockMsg('Wrong PIN. Try again.')});
     }
   });
   var eraseArmed=false,eraseT=null;
   $('#lockErase').addEventListener('click',function(){
     var b=$('#lockErase');
-    if(!eraseArmed){eraseArmed=true;b.textContent='Tap again to erase all data on this device';eraseT=setTimeout(function(){eraseArmed=false;b.textContent='Forgot the passcode? Erase this device and restore from your Google Sheet'},4000);return}
+    if(!eraseArmed){eraseArmed=true;b.textContent='Tap again to erase all data on this device';eraseT=setTimeout(function(){eraseArmed=false;b.textContent='Forgot the PIN? Erase this device and restore from your Google Sheet'},4000);return}
     try{localStorage.removeItem(VAULT_KEY)}catch(e){}
     location.reload();
   });
+  function setLockMode(m){
+    lockMode=m;lockMsg('');
+    Array.prototype.forEach.call(document.querySelectorAll('#lockTabs .lt'),function(b){var on=b.getAttribute('data-mode')===m;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
+    $('#lockRestore').hidden=m!=='restore';
+    if(m==='restore'){
+      $('#lockTitle').textContent='Restore your data';
+      $('#lockText').textContent='Paste the setup code, then choose a new PIN for this device. Your data comes back from your Google Sheet.';
+      $('#lockPassLabel').textContent='New PIN for this device (4 digits or more)';
+      $('#lockGo').textContent='Restore my data';
+    }else{
+      $('#lockTitle').textContent='Create a PIN';
+      $('#lockText').textContent='Your data is encrypted on this device with this PIN. Choose 4 digits or more.';
+      $('#lockPassLabel').textContent='New PIN (4 digits or more)';
+      $('#lockGo').textContent='Create PIN';
+    }
+  }
+  $('#lockTabs').addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-mode]');if(b&&setupMode)setLockMode(b.getAttribute('data-mode'))});
   (function init(){
     if(!(window.crypto&&crypto.subtle)){
       $('#lockTitle').textContent='Cannot start';
@@ -939,15 +960,16 @@
     try{has=!!localStorage.getItem(VAULT_KEY)}catch(e){canSave=false}
     setupMode=!has;
     if(setupMode){
-      $('#lockTitle').textContent='Create a passcode';
-      $('#lockText').textContent='Your data is encrypted on this device with this passcode. Use at least 8 characters; a phrase of several words is best. Using a new phone or browser, or forgot the old passcode? Open the restore option below to bring your data back from your Google Sheet.';
-      $('#lockPassLabel').textContent='New passcode';
+      $('#lockTabs').hidden=false;
       $('#lockPass').setAttribute('autocomplete','new-password');
-      $('#lockPass2Wrap').hidden=false;$('#lockPass2').required=true;$('#lockRestore').hidden=false;
-      $('#lockGo').textContent='Create passcode';
+      $('#lockPass2Wrap').hidden=false;$('#lockPass2').required=true;
+      $('#lockPass').setAttribute('inputmode','numeric');$('#lockPass2').setAttribute('inputmode','numeric');
+      setLockMode('new');
     }else{
       $('#lockTitle').textContent='Unlock';
-      $('#lockText').textContent='Enter your passcode to open your tracker.';
+      $('#lockText').textContent='Enter your PIN to open your tracker.';
+      $('#lockPassLabel').textContent='PIN';
+      if(getPrefs().pin===true)$('#lockPass').setAttribute('inputmode','numeric');
       $('#lockErase').hidden=false;
     }
     if(!canSave)lockMsg('This browser is blocking storage, so nothing can be saved here.');

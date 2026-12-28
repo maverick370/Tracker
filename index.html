@@ -21,23 +21,28 @@
     <p class="eyebrow">Bike fund quest</p>
     <h1 id="lockTitle">Unlock</h1>
     <p class="sub" id="lockText"></p>
+    <div class="locktabs" id="lockTabs" hidden>
+      <button type="button" class="lt on" data-mode="new">New here</button>
+      <button type="button" class="lt" data-mode="restore">I already use this</button>
+    </div>
     <form id="lockForm" autocomplete="off">
-      <label for="lockPass" id="lockPassLabel">Passcode</label>
+      <div id="lockRestore" hidden>
+        <label for="lockCode">Setup code (More, then Google Sheet backup, on a device that already works)</label>
+        <input id="lockCode" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <details class="lockdet">
+          <summary>No setup code? Use the address and secret phrase instead</summary>
+          <label for="lockUrl">Web app address</label>
+          <input id="lockUrl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec">
+          <label for="lockKey">Secret phrase</label>
+          <input id="lockKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+        </details>
+      </div>
+      <label for="lockPass" id="lockPassLabel">PIN</label>
       <input id="lockPass" type="password" autocomplete="current-password" required>
       <div id="lockPass2Wrap" hidden>
         <label for="lockPass2">Type it again</label>
         <input id="lockPass2" type="password" autocomplete="new-password">
       </div>
-      <details id="lockRestore" class="lockdet" hidden>
-        <summary>Already use the app? Restore from your Google Sheet</summary>
-        <label for="lockCode">Setup code (More, then Google Sheet backup, on a device that already works)</label>
-        <input id="lockCode" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
-        <p class="sub">No setup code? Enter these two instead.</p>
-        <label for="lockUrl">Web app address</label>
-        <input id="lockUrl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec">
-        <label for="lockKey">Secret phrase</label>
-        <input id="lockKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
-      </details>
       <button type="submit" id="lockGo" class="logbtn">Unlock</button>
     </form>
     <p class="msg-bad" id="lockMsg" role="alert" hidden></p>
@@ -260,12 +265,12 @@
         <select id="autolock"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="60">1 hour</option></select></div>
     </div>
     <form id="passForm" class="inline">
-      <div><label for="newPass">New passcode (at least 8 characters)</label><input id="newPass" type="password" autocomplete="new-password"></div>
+      <div><label for="newPass">New PIN or passcode (at least 4 characters)</label><input id="newPass" type="password" autocomplete="new-password"></div>
       <div><label for="newPass2">Type it again</label><input id="newPass2" type="password" autocomplete="new-password"></div>
       <div style="flex:0 0 auto"><button type="submit" style="margin-top:0">Change passcode</button></div>
     </form>
     <p class="sub" id="passMsg" role="status"></p>
-    <p class="note">Your data is encrypted with this passcode. If you forget it, the data cannot be recovered, so keep an encrypted backup. A long phrase of several words protects you better than a short PIN.</p>
+    <p class="note">Your data is encrypted with this passcode. If you forget it, the data cannot be recovered, so keep an encrypted backup. A short PIN only stops casual snooping. A long phrase protects you better.</p>
     <h3 style="margin-top:24px">Backup and restore</h3>
     <p class="sub">Copy a backup about once a month and keep it somewhere safe, such as a note to yourself. The encrypted one opens only with your passcode. The readable one opens without it, so keep it private.</p>
     <label for="backup">Backup text</label>
