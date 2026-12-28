@@ -61,16 +61,10 @@
       <div class="card hero" id="homeHero" aria-live="polite"></div>
       <form class="card" id="spForm" autocomplete="off">
         <h3>Log an expense</h3>
-        <div class="amtdisp" id="amtDisp" aria-live="polite"><span class="cur" aria-hidden="true">₹</span><span class="amtnum" id="amtVal">0</span></div>
-        <div class="amtsub" id="amtSub"></div>
+        <label for="spAmt">Amount</label>
+        <div class="amtwrap"><span aria-hidden="true">₹</span><input id="spAmt" class="amt" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="7" autocomplete="off" placeholder="0"></div>
         <label id="catLabel">Category</label>
         <div class="tiles" id="catChips" role="group" aria-labelledby="catLabel"></div>
-        <div class="keypad" id="keypad" role="group" aria-label="Amount keypad">
-          <button type="button" class="key" data-k="1">1</button><button type="button" class="key" data-k="2">2</button><button type="button" class="key" data-k="3">3</button>
-          <button type="button" class="key" data-k="4">4</button><button type="button" class="key" data-k="5">5</button><button type="button" class="key" data-k="6">6</button>
-          <button type="button" class="key" data-k="7">7</button><button type="button" class="key" data-k="8">8</button><button type="button" class="key" data-k="9">9</button>
-          <button type="button" class="key alt" data-k="+" aria-label="Add another amount">+</button><button type="button" class="key" data-k="0">0</button><button type="button" class="key alt" data-k="back" aria-label="Delete last digit">&#9003;</button>
-        </div>
         <details class="more">
           <summary>Change date or add a note</summary>
           <label for="spDate">Date</label>
@@ -78,7 +72,10 @@
           <label for="spNote">Note (optional)</label>
           <input id="spNote" type="text" maxlength="60" placeholder="Saturday dinner">
         </details>
-        <button type="submit" class="logbtn">Add expense</button>
+        <div class="logrow">
+          <button type="button" class="ghost" id="spClear">Clear</button>
+          <button type="submit" class="logbtn">Add</button>
+        </div>
       </form>
       <div class="card" id="weekCard" hidden></div>
       <div class="card"><h3>Latest expenses</h3><ul class="lrs" id="latestList"></ul></div>

@@ -541,42 +541,16 @@
   });
 
   /* ---------- forms ---------- */
-  var amtExpr='';
-  function amtTotal(){return amtExpr.split('+').reduce(function(a,s){return a+(Number(s)||0)},0)}
-  function renderAmt(){
-    var multi=amtExpr.indexOf('+')>=0;
-    $('#amtVal').textContent=amtExpr?amtExpr.replace(/\+/g,' + '):'0';
-    $('#amtDisp').classList.toggle('empty',!amtExpr);
-    $('#amtSub').textContent=multi&&amtTotal()>0?'Total '+inr(amtTotal()):'';
-  }
-  function pressKey(k){
-    if(k==='back')amtExpr=amtExpr.slice(0,-1);
-    else if(k==='+'){if(amtExpr&&amtExpr.slice(-1)!=='+')amtExpr+='+'}
-    else{
-      var last=amtExpr.split('+').pop();
-      if(last.length>=7||(last==='0'&&k==='0'))return;
-      if(last==='0')amtExpr=amtExpr.slice(0,-1);
-      amtExpr+=k;
-    }
-    renderAmt();
-  }
-  $('#keypad').addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-k]');if(b)pressKey(b.getAttribute('data-k'))});
-  document.addEventListener('keydown',function(e){
-    if(!state||ui.tab!=='home'||e.metaKey||e.ctrlKey||e.altKey)return;
-    var t=e.target,tag=t&&t.tagName;
-    if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT')return;
-    if(/^[0-9]$/.test(e.key)||e.key==='+'){pressKey(e.key);e.preventDefault()}
-    else if(e.key==='Backspace'){pressKey('back');e.preventDefault()}
-    else if(e.key==='Enter'&&tag!=='BUTTON'){$('#spForm .logbtn').click();e.preventDefault()}
-  });
+  $('#spAmt').addEventListener('input',function(){var v=this.value.replace(/\D/g,'').replace(/^0+(?=\d)/,'').slice(0,7);if(v!==this.value)this.value=v});
+  $('#spClear').addEventListener('click',function(){$('#spAmt').value='';$('#spNote').value='';$('#spAmt').focus()});
   $('#spForm').addEventListener('submit',function(e){
     e.preventDefault();
-    var a=amtTotal(),d=$('#spDate').value,cat=ui.cat;
+    var a=Number($('#spAmt').value),d=$('#spDate').value,cat=ui.cat;
     if(!(a>0)){toast('Enter an amount first.');return}
     if(!dateOk(d))return;
     state.spends.push({id:uid(),amount:Math.round(a),date:d,cat:cat,note:$('#spNote').value.trim()});
     save();renderAll();
-    amtExpr='';renderAmt();$('#spNote').value='';$('#spDate').value=defaultDate();
+    $('#spAmt').value='';$('#spNote').value='';$('#spDate').value=defaultDate();
     var msg=inr(a)+' logged under '+cat+'.';
     if(cat==='Eating Out'){
       var c=weekStats(weekStart(pd(d)),null).eat,lim=state.settings.eatOut;
@@ -804,7 +778,7 @@
     var ctl=typeof AbortController==='function'?new AbortController():null,t=ctl?setTimeout(function(){ctl.abort()},60000):0;
     return fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},credentials:'omit',redirect:'follow',body:JSON.stringify(body),signal:ctl?ctl.signal:undefined})
       .then(function(r){clearTimeout(t);return r.text()})
-      .then(function(txt){try{return JSON.parse(txt)}catch(e){throw new Error('unreadable reply')}});
+      .then(function(txt){try{return JSON.parse(txt)}catch(e){throw new Error('unreadable:'+String(txt).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,140))}});
   }
   function parseCode(c){
     if(c.indexOf('BFQS.')!==0)return null;
@@ -836,8 +810,9 @@
     return saveChain.then(function(){return callSheet(state.sync.url,buildSyncBody())}).then(function(j){
       if(j&&j.ok)setLast(true,'');
       else setLast(false,'The sheet said: '+(j&&j.error?j.error:'no reason given')+'. Check that the secret phrase matches the one in the script.');
-    }).catch(function(){
-      setLast(false,'Could not confirm. Open your sheet to check. The app will try again.');
+    }).catch(function(err){
+      var m=String(err&&err.message||''),why=err&&err.name==='AbortError'?'it took too long':(m.indexOf('unreadable:')===0?'Google sent back: "'+(m.slice(11)||'an empty page')+'"':'the browser could not reach or read the reply ('+(m||'network error')+')');
+      setLast(false,'Could not confirm: '+why+'. Open your sheet to check. The app will try again.');
     }).then(function(){syncing=false;if(syncAgain){syncAgain=false;scheduleSync()}});
   }
   $('#syForm').addEventListener('submit',function(e){
