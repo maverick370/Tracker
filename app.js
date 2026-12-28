@@ -12,7 +12,7 @@
   function mk1(id,name,cat,amt){var h={};h[FIRST_MK]=amt;return {id:id,name:name,cat:cat,from:FIRST_MK,until:'',hist:h}}
   var DEF={
     v:3,
-    settings:{bikePrice:345000,gear:25000,goalDate:'2027-06-30',eatOut:1,rate:10,loanOverride:''},
+    settings:{bikePrice:345000,gear:25000,goalDate:'2027-06-30',eatOut:1},
     salary:{'2026-12':0},
     goals:[
       {id:'bike',name:'Bike fund',start:0,target:0,plan:{'2026-12':0}},
@@ -199,7 +199,6 @@
   }
   function goalBal(g){return g.start+sum(state.sets.filter(function(x){return x.goal===g.id}))}
   function goalTarget(g){return g.id==='bike'?state.settings.bikePrice+state.settings.gear:g.target}
-  function emi(P,r,y){var m=r/1200,n=y*12;return m===0?P/n:P*m/(1-Math.pow(1+m,-n))}
 
   /* ---------- render: header and logger ---------- */
   function renderHeader(){
@@ -412,24 +411,6 @@
     var items=state.sets.filter(function(x){return x.date.slice(0,7)===mk}).sort(byDateDesc);
     $('#setList').innerHTML=items.length?items.map(function(x){return rowHtml('set',x,esc(goal(x.goal).name)+(x.note?' · '+esc(x.note):''))}).join(''):'<li class="empty" style="display:block">Nothing set aside yet in '+esc(monthName(mk))+'.</li>';
   }
-  function renderLoan(){
-    var s=state.settings,g=goal('bike'),target=goalTarget(g),saved=goalBal(g);
-    var startMk=mkOf(vd()),from=vd();
-    var months=Math.max(0,(pd(s.goalDate)-from)/DAY/30.4);
-    var expected=saved+getAmt(g.plan,startMk)*months;
-    var auto=Math.max(0,Math.ceil((target-expected)/1000)*1000);
-    var ov=s.loanOverride,loan=(ov!==''&&isFinite(Number(ov)))?Math.max(0,Number(ov)):auto;
-    var html='<p style="margin:16px 0 0">By '+pd(s.goalDate).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})+
-      ', setting aside '+inr(getAmt(g.plan,startMk))+' a month, the bike fund would hold about <b class="num">'+inr(expected)+'</b>. '+
-      (auto>0?'The rest, <b class="num">'+inr(auto)+'</b>, is the loan.':'That covers the bike and gear, so no loan is needed.')+'</p>';
-    if(loan>0){
-      html+='<div class="tablewrap"><table><thead><tr><th>Loan '+inr(loan)+'</th><th>Monthly EMI</th><th>Total interest</th></tr></thead><tbody>';
-      [2,3,4].forEach(function(y){var e=emi(loan,s.rate,y);html+='<tr><td>'+y+' years</td><td>'+inr(e)+'</td><td>'+inr(e*y*12-loan)+'</td></tr>'});
-      html+='</tbody></table></div>';
-    }
-    html+='<p class="note">The rate is an assumption. Ask the bank and the dealer for real quotes and compare the total you repay. Budget another ₹1,500 to ₹2,000 a month for servicing and insurance renewal.</p>';
-    $('#loanOut').innerHTML=html;
-  }
 
   /* ---------- render: money in ---------- */
   function renderIncome(){
@@ -471,7 +452,7 @@
 
   function renderAll(){
     mc={};
-    renderHeader();renderHome();renderWeekCard();renderLatest();renderOverview();renderExpenses();renderInvest();renderHero();renderGoals();renderLoan();renderIncome();renderBadges();renderOnboard();
+    renderHeader();renderHome();renderWeekCard();renderLatest();renderOverview();renderExpenses();renderInvest();renderHero();renderGoals();renderIncome();renderBadges();renderOnboard();
   }
   var TABS=['home','exp','inv','sav','more'];
   function showTab(t){
@@ -560,20 +541,48 @@
   });
 
   /* ---------- forms ---------- */
+  var amtExpr='';
+  function amtTotal(){return amtExpr.split('+').reduce(function(a,s){return a+(Number(s)||0)},0)}
+  function renderAmt(){
+    var multi=amtExpr.indexOf('+')>=0;
+    $('#amtVal').textContent=amtExpr?amtExpr.replace(/\+/g,' + '):'0';
+    $('#amtDisp').classList.toggle('empty',!amtExpr);
+    $('#amtSub').textContent=multi&&amtTotal()>0?'Total '+inr(amtTotal()):'';
+  }
+  function pressKey(k){
+    if(k==='back')amtExpr=amtExpr.slice(0,-1);
+    else if(k==='+'){if(amtExpr&&amtExpr.slice(-1)!=='+')amtExpr+='+'}
+    else{
+      var last=amtExpr.split('+').pop();
+      if(last.length>=7||(last==='0'&&k==='0'))return;
+      if(last==='0')amtExpr=amtExpr.slice(0,-1);
+      amtExpr+=k;
+    }
+    renderAmt();
+  }
+  $('#keypad').addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-k]');if(b)pressKey(b.getAttribute('data-k'))});
+  document.addEventListener('keydown',function(e){
+    if(!state||ui.tab!=='home'||e.metaKey||e.ctrlKey||e.altKey)return;
+    var t=e.target,tag=t&&t.tagName;
+    if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT')return;
+    if(/^[0-9]$/.test(e.key)||e.key==='+'){pressKey(e.key);e.preventDefault()}
+    else if(e.key==='Backspace'){pressKey('back');e.preventDefault()}
+    else if(e.key==='Enter'&&tag!=='BUTTON'){$('#spForm .logbtn').click();e.preventDefault()}
+  });
   $('#spForm').addEventListener('submit',function(e){
     e.preventDefault();
-    var a=Number($('#spAmt').value),d=$('#spDate').value,cat=ui.cat;
-    if(!(a>0)||!dateOk(d))return;
+    var a=amtTotal(),d=$('#spDate').value,cat=ui.cat;
+    if(!(a>0)){toast('Enter an amount first.');return}
+    if(!dateOk(d))return;
     state.spends.push({id:uid(),amount:Math.round(a),date:d,cat:cat,note:$('#spNote').value.trim()});
     save();renderAll();
-    $('#spAmt').value='';$('#spNote').value='';$('#spDate').value=defaultDate();
+    amtExpr='';renderAmt();$('#spNote').value='';$('#spDate').value=defaultDate();
     var msg=inr(a)+' logged under '+cat+'.';
     if(cat==='Eating Out'){
       var c=weekStats(weekStart(pd(d)),null).eat,lim=state.settings.eatOut;
       if(c>lim)msg='Eating Out: '+c+' this week, over your limit of '+lim+'.';
     }
     toast(msg);
-    try{$('#spAmt').focus()}catch(x){}
   });
   $('#incForm').addEventListener('submit',function(e){
     e.preventDefault();
@@ -682,13 +691,9 @@
     el.addEventListener('input',function(){b[2](el.value===''?0:num(el.value,b[1]()));save();renderAll()});
   });
   $('#sGoal').addEventListener('change',function(){if($('#sGoal').value){state.settings.goalDate=$('#sGoal').value;save();renderAll()}});
-  $('#loanRate').addEventListener('input',function(){state.settings.rate=num($('#loanRate').value,state.settings.rate);save();renderLoan()});
-  $('#loanOverride').addEventListener('input',function(){state.settings.loanOverride=$('#loanOverride').value;save();renderLoan()});
   function syncInputs(){
     binds.forEach(function(b){$(b[0]).value=b[1]()});
     $('#sGoal').value=state.settings.goalDate;
-    $('#loanRate').value=state.settings.rate;
-    $('#loanOverride').value=state.settings.loanOverride;
     $('#syUrl').value=state.sync.url;$('#syKey').value=state.sync.secret;$('#syOn').checked=state.sync.enabled;
     renderSyncStatus();
     fillSelects();

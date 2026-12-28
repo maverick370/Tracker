@@ -51,10 +51,16 @@
       <div class="card hero" id="homeHero" aria-live="polite"></div>
       <form class="card" id="spForm" autocomplete="off">
         <h3>Log an expense</h3>
-        <label for="spAmt">Amount</label>
-        <div class="amtwrap"><span aria-hidden="true">₹</span><input id="spAmt" class="amt" type="number" inputmode="numeric" min="1" step="1" required placeholder="0"></div>
+        <div class="amtdisp" id="amtDisp" aria-live="polite"><span class="cur" aria-hidden="true">₹</span><span class="amtnum" id="amtVal">0</span></div>
+        <div class="amtsub" id="amtSub"></div>
         <label id="catLabel">Category</label>
         <div class="tiles" id="catChips" role="group" aria-labelledby="catLabel"></div>
+        <div class="keypad" id="keypad" role="group" aria-label="Amount keypad">
+          <button type="button" class="key" data-k="1">1</button><button type="button" class="key" data-k="2">2</button><button type="button" class="key" data-k="3">3</button>
+          <button type="button" class="key" data-k="4">4</button><button type="button" class="key" data-k="5">5</button><button type="button" class="key" data-k="6">6</button>
+          <button type="button" class="key" data-k="7">7</button><button type="button" class="key" data-k="8">8</button><button type="button" class="key" data-k="9">9</button>
+          <button type="button" class="key alt" data-k="+" aria-label="Add another amount">+</button><button type="button" class="key" data-k="0">0</button><button type="button" class="key alt" data-k="back" aria-label="Delete last digit">&#9003;</button>
+        </div>
         <details class="more">
           <summary>Change date or add a note</summary>
           <label for="spDate">Date</label>
@@ -150,22 +156,6 @@
         <h3>Set aside this month</h3>
         <ul class="rows" id="setList"></ul>
       </div>
-    </div>
-
-    <div class="block">
-      <h3>If the bike needs a loan</h3>
-      <p class="sub">Based on what the bike fund would hold on the goal date if you keep setting aside this month's planned amount.</p>
-      <div class="loan-in">
-        <div>
-          <label for="loanRate">Interest rate (% a year)</label>
-          <input id="loanRate" type="number" inputmode="decimal" min="0" step="0.1">
-        </div>
-        <div>
-          <label for="loanOverride">Loan amount (₹, blank = auto)</label>
-          <input id="loanOverride" type="number" inputmode="numeric" min="0" step="1000" placeholder="auto">
-        </div>
-      </div>
-      <div id="loanOut"></div>
     </div>
   </section>
     </div>
