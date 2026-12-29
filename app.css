@@ -280,3 +280,13 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .capedit input{width:120px;margin:0}
 .gcard.free{border-color:var(--accent)}
 details.more.block{margin-top:18px}
+
+.holds{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:8px}
+.hrow{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.hrow .hn{flex:1;min-width:0;display:flex;flex-direction:column}
+.hrow .hn small{color:var(--muted)}
+.hrow input{width:112px;margin:0;flex:0 0 auto;text-align:right}
+.hrow .mini{flex:0 0 auto;margin:0}
+.legend li.hs{display:grid;grid-template-columns:1fr auto;gap:2px 12px}
+.legend li.hs .hbar{grid-column:1/-1;height:6px;border-radius:3px;background:var(--track);overflow:hidden}
+.legend li.hs .hbar i{display:block;height:100%;background:var(--accent)}

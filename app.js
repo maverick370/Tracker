@@ -3,16 +3,18 @@
   'use strict';
   var VAULT_KEY='bfq.vault',PREFS_KEY='bfq.prefs',ITERS=600000;
   var SYNC_RE=/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
+  var HTYPES=['Bank / free cash','Foreign cash','Fixed deposit','Recurring deposit','PPF','Mutual funds','Stocks','Gold','Other'];
   var DAY=864e5,START=new Date(2026,11,1),FIRST_MK='2026-12',LAST_MK='2028-12';
   var VARCATS=['Grocery','Cigarettes','Alcohol','Going Out','Eating Out','Transport','Petrol','Snacks','Weed','Other (Variable)'];
   var FIXCATS=['Rent','Electricity','Water','WiFi','Phone Bills','Drum Classes','Cook','Cleaning','Subscriptions','Other (Fixed)'];
   var INVCATS=['Investments'];
   var CATMAP={'Groceries':'Grocery','Travel & petrol':'Petrol','Social':'Going Out','Eating out':'Eating Out','Other':'Other (Variable)'};
   function clone(o){return JSON.parse(JSON.stringify(o))}
+  function applyStart(mk){FIRST_MK=mk;START=new Date(+mk.slice(0,4),+mk.slice(5,7)-1,1)}
   function mk1(id,name,cat,amt){var h={};h[FIRST_MK]=amt;return {id:id,name:name,cat:cat,from:FIRST_MK,until:'',hist:h}}
   var DEF={
     v:3,
-    settings:{bikePrice:345000,gear:25000,goalDate:'2027-06-30',eatOut:1,weekCap:800,carryStart:0},
+    settings:{bikePrice:345000,gear:25000,goalDate:'2027-06-30',eatOut:1,weekCap:800,carryStart:0,startMonth:'2026-12'},
     salary:{'2026-12':0},
     goals:[
       {id:'bike',name:'Bike fund',start:0,target:0,plan:{'2026-12':0}},
@@ -21,7 +23,7 @@
     ],
     fixed:FIXCATS.map(function(c,i){return mk1('f'+i,c,c,0)}),
     invest:[mk1('i_sip','SIPs','Investments',0),mk1('i_ppf','PPF','Investments',0),mk1('i_stk','Stocks','Investments',0)],
-    income:[],spends:[],sets:[],paid:{},lastCat:'Grocery',
+    income:[],spends:[],sets:[],holdings:[],paid:{},lastCat:'Grocery',
     sync:{url:'',secret:'',enabled:false}
   };
 
@@ -80,6 +82,9 @@
       if(VARCATS.indexOf(p.lastCat)>=0)st.lastCat=p.lastCat;
     }
     if(p.sync&&typeof p.sync==='object')st.sync={url:(typeof p.sync.url==='string'&&SYNC_RE.test(p.sync.url))?p.sync.url:'',secret:String(p.sync.secret||'').slice(0,200),enabled:p.sync.enabled===true};
+    if(Array.isArray(p.holdings))st.holdings=p.holdings.filter(function(x){return x&&typeof x.name==='string'&&isFinite(x.amount)&&x.amount>=0}).map(function(x){return {id:String(x.id||uid()),name:x.name.slice(0,40),type:HTYPES.indexOf(x.type)>=0?x.type:'Other',amount:Math.round(+x.amount)}});
+    if(!MK_RE.test(st.settings.startMonth)||st.settings.startMonth<'2026-12'||st.settings.startMonth>LAST_MK)st.settings.startMonth='2026-12';
+    applyStart(st.settings.startMonth);
     if(Array.isArray(p.income))st.income=p.income.filter(validEntry).map(function(x){return {id:String(x.id||uid()),amount:x.amount,date:x.date,kind:x.kind==='salary'?'salary':'other',note:String(x.note||'').slice(0,60)}});
     if(Array.isArray(p.spends))st.spends=p.spends.filter(validEntry).map(function(x){
       var c=VARCATS.indexOf(x.cat)>=0?x.cat:(CATMAP[x.cat]||'Other (Variable)');
@@ -211,7 +216,7 @@
     $('#prevM').disabled=ui.mk<=FIRST_MK;
     $('#nextM').disabled=ui.mk>=LAST_MK;
     var pn=$('#previewNote');
-    if(today()<START){pn.hidden=false;pn.textContent='Tracking starts on 1 December 2026. Until then this is a preview, and new entries are dated from that day.'}
+    if(today()<START){pn.hidden=false;pn.textContent='Tracking starts on '+START.toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'})+'. Until then this is a preview, and new entries are dated from that day.'}
     else pn.hidden=true;
   }
   var ICON={
@@ -380,6 +385,32 @@
     $('#setList').innerHTML=items.length?items.map(function(x){return rowHtml('set',x,esc(goal(x.goal).name)+(x.note?' · '+esc(x.note):''))}).join(''):'<li class="empty" style="display:block">Nothing set aside yet in '+esc(monthName(mk))+'.</li>';
   }
 
+  /* ---------- render: where my money is ---------- */
+  function renderHoldings(){
+    var tot=sum(state.holdings),by={};
+    state.holdings.forEach(function(x){by[x.type]=(by[x.type]||0)+x.amount});
+    $('#holdTot').textContent=inr(tot)+' in total';
+    var types=Object.keys(by).sort(function(a,b){return by[b]-by[a]});
+    $('#holdSummary').innerHTML=types.length?'<ul class="legend">'+types.map(function(t){
+      var pct=tot>0?by[t]/tot*100:0;
+      return '<li class="hs"><span>'+esc(t)+'</span><span class="v">'+inr(by[t])+'</span><span class="hbar"><i style="width:'+pct+'%"></i></span></li>';
+    }).join('')+'</ul>':'<p class="empty" style="display:block">Nothing added yet. Add each place your money sits below.</p>';
+    $('#holdList').innerHTML=state.holdings.map(function(x){
+      return '<li class="hrow"><span class="hn"><b>'+esc(x.name)+'</b><small>'+esc(x.type)+'</small></span>'+
+        '<input type="number" inputmode="numeric" min="0" step="1" value="'+x.amount+'" data-hold="'+esc(x.id)+'" aria-label="Amount in '+esc(x.name)+'">'+
+        '<button type="button" class="mini" data-del="hold" data-id="'+esc(x.id)+'" aria-label="Remove '+esc(x.name)+'">Remove</button></li>';
+    }).join('');
+  }
+  $('#holdType').innerHTML=HTYPES.map(function(t){return '<option>'+esc(t)+'</option>'}).join('');
+  $('#holdForm').addEventListener('submit',function(e){
+    e.preventDefault();
+    var n=$('#holdName').value.trim(),a=Number($('#holdAmt').value);
+    if(!n||!(a>=0)||$('#holdAmt').value===''){toast('Add a name and an amount.');return}
+    state.holdings.push({id:uid(),name:n.slice(0,40),type:$('#holdType').value,amount:Math.round(a)});
+    save();renderAll();$('#holdName').value='';$('#holdAmt').value='';
+    toast('Added '+n+'.');
+  });
+
   /* ---------- render: money in ---------- */
   function renderIncome(){
     var m=M(ui.mk),el=$('#salary');
@@ -420,7 +451,9 @@
 
   function renderAll(){
     mc={};
-    renderHeader();renderHome();renderWeekCard();renderLatest();renderOverview();renderExpenses();renderInvest();renderGoals();renderIncome();renderBadges();renderOnboard();
+    if(ui.mk<FIRST_MK)ui.mk=FIRST_MK;
+    Array.prototype.forEach.call(document.querySelectorAll('input[type=date]'),function(e){e.min=ds(START)});
+    renderHeader();renderHome();renderWeekCard();renderLatest();renderOverview();renderExpenses();renderInvest();renderHoldings();renderGoals();renderIncome();renderBadges();renderOnboard();
   }
   var TABS=['home','exp','inv','sav','more'];
   function showTab(t){
@@ -456,7 +489,7 @@
   function setDates(){var d=defaultDate();['#spDate','#incDate','#setDate'].forEach(function(s){$(s).value=d})}
   function dateOk(v){
     if(!v)return false;
-    if(pd(v)<START){toast('Tracking starts on 1 Dec 2026. Pick a date from then.');return false}
+    if(pd(v)<START){toast('Tracking starts on '+START.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})+'. Pick a date from then.');return false}
     return true;
   }
 
@@ -473,7 +506,7 @@
     if(j){var el=document.getElementById(j.getAttribute('data-jump'));if(el)el.scrollIntoView({behavior:reduce?'auto':'smooth',block:'start'});return}
     var b=t.closest&&t.closest('[data-del]');
     if(b){
-      var kind=b.getAttribute('data-del'),arr=kind==='sp'?state.spends:(kind==='inc'?state.income:state.sets);
+      var kind=b.getAttribute('data-del'),arr=kind==='sp'?state.spends:(kind==='inc'?state.income:(kind==='hold'?state.holdings:state.sets));
       var id=b.getAttribute('data-id'),i=arr.findIndex(function(x){return x.id===id});
       if(i<0)return;
       var item=arr.splice(i,1)[0];
@@ -504,6 +537,8 @@
       if(f){f.hist[ui.mk]=t.value===''?0:num(t.value,getAmt(f.hist,ui.mk));save();renderAll()}
       return;
     }
+    var hd=t.getAttribute('data-hold');
+    if(hd){var hh=state.holdings.filter(function(x){return x.id===hd})[0];if(hh){hh.amount=t.value===''?0:Math.round(num(t.value,hh.amount));save();renderAll()}return}
     var ds0=t.getAttribute('data-set');
     if(ds0==='weekCap'){state.settings.weekCap=t.value===''?0:num(t.value,state.settings.weekCap);save();renderAll();return}
     var pl=t.getAttribute('data-plan');
@@ -660,6 +695,20 @@
     }
   });
   var rTimer=null,armed=false;
+  (function(){
+    var sel=$('#freshMonth'),mks=[],k;
+    for(k='2026-12';k<='2027-12';k=addMonths(k,1))mks.push(k);
+    sel.innerHTML=mks.map(function(m){return '<option value="'+m+'"'+(m==='2027-01'?' selected':'')+'>'+esc(monthName(m))+'</option>'}).join('');
+    var armed=false,t=null,b=$('#freshBtn'),msg=$('#freshMsg');
+    b.addEventListener('click',function(){
+      if(!armed){armed=true;b.textContent='Tap again to clear all entries';msg.textContent='This removes every expense, income and set-aside entry. Bills, goals and where-my-money-is stay.';t=setTimeout(function(){armed=false;b.textContent='Clear entries and start fresh'},5000);return}
+      clearTimeout(t);armed=false;b.textContent='Clear entries and start fresh';
+      state.spends=[];state.income=[];state.sets=[];state.paid={};
+      state.settings.startMonth=sel.value;applyStart(sel.value);
+      ui.mk=mkOf(vd());setDates();
+      save().then(function(){renderAll();msg.textContent='Done. Tracking now starts in '+monthName(sel.value)+'. Delete the old month tabs in your Google Sheet.'});
+    });
+  })();
   $('#resetBtn').addEventListener('click',function(){
     var b=$('#resetBtn');
     if(!armed){armed=true;b.textContent='Tap again to erase';rTimer=setTimeout(function(){armed=false;b.textContent='Erase everything'},4000);return}
@@ -680,6 +729,7 @@
   var MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   function tabName(mk){var p=mk.split('-');return MON[+p[1]-1]+' '+p[0]}
   function byDateAsc(a,b){return a.date<b.date?-1:(a.date>b.date?1:(a.id<b.id?-1:(a.id>b.id?1:0)))}
+  function sum_(a){return a.reduce(function(t,x){return t+x.amount},0)}
   function syncOn(){return !!(state&&state.sync&&state.sync.enabled&&SYNC_RE.test(state.sync.url)&&state.sync.secret.length>=12)}
   function monthTab(mk){
     var m=M(mk),rows=[],bold=[],n;
@@ -717,7 +767,13 @@
     var months=syncMonths(),sum=[['Month','Income','Fixed bills','Investments','Savings plan','Free this month','Spent','Carried in','Free money']];
     months.forEach(function(mk){var m=M(mk);sum.push([tabName(mk),m.income,m.fixed,m.invest,m.reserved,m.pool,m.spent,m.carry,m.avail])});
     var copy=clone(state);delete copy.sync;
-    return {secret:state.sync.secret,action:'sync',months:months.map(monthTab),summary:{tab:'Summary',rows:sum,bold:[0]},backup:JSON.stringify(copy)};
+    var sb=[0];
+    if(state.holdings.length){
+      sum.push([]);sb.push(sum.length);sum.push(['WHERE MY MONEY IS']);sb.push(sum.length);sum.push(['Place','Type','Amount']);
+      state.holdings.forEach(function(x){sum.push([x.name,x.type,x.amount])});
+      sum.push(['Total','',sum_(state.holdings)]);
+    }
+    return {secret:state.sync.secret,action:'sync',months:months.map(monthTab),summary:{tab:'Summary',rows:sum,bold:sb},backup:JSON.stringify(copy)};
   }
   function callSheet(url,body){
     var ctl=typeof AbortController==='function'?new AbortController():null,t=ctl?setTimeout(function(){ctl.abort()},60000):0;

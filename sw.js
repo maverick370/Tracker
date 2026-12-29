@@ -1,4 +1,4 @@
-var CACHE='bfq-v11';
+var CACHE='bfq-v12';
 var FILES=['./','index.html','app.css','app.js','manifest.webmanifest','icon-192.png','icon-512.png','apple-touch-icon.png',
 'fonts/barlow-condensed-latin-600-normal.woff2','fonts/barlow-condensed-latin-700-normal.woff2',
 'fonts/barlow-condensed-latin-ext-600-normal.woff2','fonts/barlow-condensed-latin-ext-700-normal.woff2',
