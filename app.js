@@ -12,7 +12,7 @@
   function mk1(id,name,cat,amt){var h={};h[FIRST_MK]=amt;return {id:id,name:name,cat:cat,from:FIRST_MK,until:'',hist:h}}
   var DEF={
     v:3,
-    settings:{bikePrice:345000,gear:25000,goalDate:'2027-06-30',eatOut:1},
+    settings:{bikePrice:345000,gear:25000,goalDate:'2027-06-30',eatOut:1,weekCap:800,carryStart:0},
     salary:{'2026-12':0},
     goals:[
       {id:'bike',name:'Bike fund',start:0,target:0,plan:{'2026-12':0}},
@@ -80,7 +80,7 @@
       if(VARCATS.indexOf(p.lastCat)>=0)st.lastCat=p.lastCat;
     }
     if(p.sync&&typeof p.sync==='object')st.sync={url:(typeof p.sync.url==='string'&&SYNC_RE.test(p.sync.url))?p.sync.url:'',secret:String(p.sync.secret||'').slice(0,200),enabled:p.sync.enabled===true};
-    if(Array.isArray(p.income))st.income=p.income.filter(validEntry).map(function(x){return {id:String(x.id||uid()),amount:x.amount,date:x.date,note:String(x.note||'').slice(0,60)}});
+    if(Array.isArray(p.income))st.income=p.income.filter(validEntry).map(function(x){return {id:String(x.id||uid()),amount:x.amount,date:x.date,kind:x.kind==='salary'?'salary':'other',note:String(x.note||'').slice(0,60)}});
     if(Array.isArray(p.spends))st.spends=p.spends.filter(validEntry).map(function(x){
       var c=VARCATS.indexOf(x.cat)>=0?x.cat:(CATMAP[x.cat]||'Other (Variable)');
       return {id:String(x.id||uid()),amount:x.amount,date:x.date,cat:c,note:String(x.note||'').slice(0,60)};
@@ -146,8 +146,10 @@
   function totalOf(items,mk){return items.reduce(function(a,f){return a+getAmt(f.hist,mk)},0)}
   function M(mk){return mc[mk]||(mc[mk]=monthCalc(mk))}
   function monthCalc(mk){
-    var sal=getAmt(state.salary,mk);
-    var other=sum(state.income.filter(function(x){return x.date.slice(0,7)===mk}));
+    var inc=state.income.filter(function(x){return x.date.slice(0,7)===mk});
+    var salLogged=sum(inc.filter(function(x){return x.kind==='salary'}));
+    var sal=salLogged>0?salLogged:getAmt(state.salary,mk);
+    var other=sum(inc.filter(function(x){return x.kind!=='salary'}));
     var fxItems=activeItems(state.fixed,mk),ivItems=activeItems(state.invest,mk);
     var fixed=totalOf(fxItems,mk),invest=totalOf(ivItems,mk);
     var rows=state.goals.map(function(g){
@@ -158,9 +160,10 @@
     var reserved=rows.reduce(function(a,r){return a+r.reserved},0);
     var income=sal+other,pool=income-fixed-invest-reserved;
     var spent=sum(state.spends.filter(function(x){return x.date.slice(0,7)===mk}));
-    return {sal:sal,other:other,income:income,fxItems:fxItems,ivItems:ivItems,fixed:fixed,invest:invest,rows:rows,reserved:reserved,pool:pool,spent:spent,left:pool-spent,days:daysIn(mk)};
+    var carry=state.settings.carryStart,k;
+    for(k=FIRST_MK;k<mk;k=addMonths(k,1)){var pm=M(k);carry+=pm.pool-pm.spent}
+    return {sal:sal,salLogged:salLogged,other:other,income:income,fxItems:fxItems,ivItems:ivItems,fixed:fixed,invest:invest,rows:rows,reserved:reserved,pool:pool,spent:spent,left:pool-spent,carry:carry,avail:carry+pool-spent,days:daysIn(mk)};
   }
-  function rate(mk){var m=M(mk);return Math.max(0,m.pool)/m.days}
   function remDays(mk){var cm=mkOf(vd());if(mk>cm)return daysIn(mk);if(mk<cm)return 0;return daysIn(mk)-vd().getDate()+1}
   function weeksOf(mk){
     var first=mkDate(mk),last=new Date(first.getFullYear(),first.getMonth(),daysIn(mk)),w=weekStart(first),out=[];
@@ -173,8 +176,9 @@
       d=new Date(ws);d.setDate(d.getDate()+i);
       if(d<START)continue;
       dm=mkOf(d);if(mk&&dm!==mk)continue;
-      allow+=rate(dm);days++;
+      days++;
     }
+    allow=state.settings.weekCap*days/7;
     var spent=0,eat=0,n=0;
     state.spends.forEach(function(x){
       var d2=pd(x.date);
@@ -234,21 +238,17 @@
     return '<svg class="ring" viewBox="0 0 200 200" aria-hidden="true"><circle class="rt" cx="100" cy="100" r="'+r+'"/><circle class="rf '+cls+'" cx="100" cy="100" r="'+r+'" stroke-dasharray="'+c.toFixed(1)+'" stroke-dashoffset="'+off.toFixed(1)+'" transform="rotate(-90 100 100)"/></svg>';
   }
   function renderHome(){
-    var m=M(ui.mk),mk=ui.mk,cm=mkOf(vd()),rem=remDays(mk),neg=m.left<0;
-    var ratio=m.pool>0?m.spent/m.pool:(m.spent>0?1:0);
+    var m=M(ui.mk),mk=ui.mk,cm=mkOf(vd()),cap=state.settings.weekCap,cur=(mk===cm),first=monthName(mk).split(' ')[0];
+    var spent,allow,label,sub;
+    if(cur){var st=weekStats(weekStart(vd()),null);spent=st.spent;allow=st.allow;label='left this week';sub='of your '+inr(cap)+' weekly limit. Resets on Monday.'}
+    else{spent=m.spent;allow=cap*m.days/7;label='left of '+first+' limit';sub='Weekly limit '+inr(cap)+' across the month.'}
+    var left=allow-spent,neg=left<0,ratio=allow>0?spent/allow:(spent>0?1:0);
     var cls=ratio>=1?'bad':(ratio>=.75?'warn':'good');
-    var first=monthName(mk).split(' ')[0];
-    var perDay=(rem>0&&m.left>0)?inr(m.left/rem):'–';
-    var chip='';
-    if(mk===cm&&m.pool>0){
-      var exp=m.pool/m.days*vd().getDate(),diff=exp-m.spent;
-      chip=diff>=0?'<span class="chip ok">'+inr(diff)+' under pace</span>':'<span class="chip bad">'+inr(-diff)+' over pace</span>';
-    }
-    var html='<div class="ringwrap">'+ringSvg(m.pool>0?Math.max(0,m.left)/m.pool:0,cls)+'<div class="ringc"><div class="rn'+(neg?' bad':'')+'">'+inr(neg?-m.left:m.left)+'</div><div class="rl">'+(neg?'over in ':'left in ')+esc(first)+'</div></div></div>'+
-      '<dl class="trio"><div><dt>To spend</dt><dd>'+inr(m.pool)+'</dd></div><div><dt>Spent</dt><dd>'+inr(m.spent)+'</dd></div><div><dt>Per day</dt><dd>'+perDay+'</dd></div></dl>';
-    if(chip)html+='<div class="chips">'+chip+'</div>';
-    if(neg)html+='<p class="msg-bad">You have spent more than this month\'s spending money. Take it out of next month, not the bike fund.</p>';
-    if(m.pool<0)html+='<p class="msg-bad">Bills, investments and savings add up to '+inr(-m.pool)+' more than your income. Lower an amount or add income.</p>';
+    var html='<div class="ringwrap">'+ringSvg(allow>0?Math.max(0,left)/allow:0,cls)+'<div class="ringc"><div class="rn'+(neg?' bad':'')+'">'+inr(neg?-left:left)+'</div><div class="rl">'+(neg?'over this week':label)+'</div></div></div>'+
+      '<p class="ringsub">'+esc(sub)+'</p>'+
+      '<dl class="trio"><div><dt>Free money</dt><dd>'+inr(m.avail)+'</dd></div><div><dt>Spent in '+esc(first)+'</dt><dd>'+inr(m.spent)+'</dd></div><div><dt>Carried in</dt><dd>'+inr(m.carry)+'</dd></div></dl>';
+    if(m.avail<0)html+='<p class="msg-bad">You have used '+inr(-m.avail)+' more than your free money. Spend less, or add income.</p>';
+    if(m.pool<0)html+='<p class="msg-bad">Bills, investments and savings add up to '+inr(-m.pool)+' more than your income this month. Lower an amount or add income.</p>';
     $('#homeHero').innerHTML=html;
   }
   function renderWeekCard(){
@@ -263,7 +263,8 @@
     card.innerHTML='<h3>This week · '+fmt(cur)+' to '+fmt(we)+'</h3>'+
       '<div class="bar"><i class="'+cls+'" style="width:'+Math.min(100,ratio*100)+'%"></i></div>'+
       '<div class="sub num">'+inr(st.spent)+' spent of '+inr(st.allow)+(st.allow-st.spent>=0?' · '+inr(st.allow-st.spent)+' left':' · '+inr(st.spent-st.allow)+' over')+'</div>'+
-      '<div class="chips"><span class="chip '+ec+'">Eating Out: '+st.eat+' of '+lim+'</span><span class="chip">Clean-week streak: '+sInfo.streak+'</span></div>';
+      '<div class="chips"><span class="chip '+ec+'">Eating Out: '+st.eat+' of '+lim+'</span><span class="chip">Clean-week streak: '+sInfo.streak+'</span></div>'+
+      '<div class="capedit"><label for="capIn">Weekly limit (₹)</label><input id="capIn" type="number" inputmode="numeric" min="0" step="50" value="'+state.settings.weekCap+'" data-set="weekCap"></div>';
   }
   function renderLatest(){
     var items=state.spends.filter(function(x){return x.date.slice(0,7)===ui.mk}).sort(byDateDesc).slice(0,5);
@@ -289,9 +290,9 @@
       '<li><span class="sw" style="background:var(--c-fixed)"></span><span>Fixed bills</span><span class="v">'+inr(m.fixed)+'</span></li>'+
       '<li><span class="sw" style="background:var(--c-inv)"></span><span>Investments</span><span class="v">'+inr(m.invest)+'</span></li>'+
       '<li><span class="sw" style="background:var(--accent)"></span><span>Savings goals</span><span class="v">'+inr(m.reserved)+'</span></li>'+
-      '<li class="tot"><span></span><span>Spending money for the month</span><span class="v">'+inr(m.pool)+'</span></li>'+
+      '<li class="tot"><span></span><span>Free this month, after bills and goals</span><span class="v">'+inr(m.pool)+'</span></li>'+
       '<li><span class="sw" style="background:var(--warn)"></span><span>Spent so far</span><span class="v">'+inr(m.spent)+'</span></li>'+
-      '<li><span class="sw" style="background:var(--good)"></span><span>Still available</span><span class="v">'+inr(leftPos)+'</span></li></ul>';
+      '<li><span class="sw" style="background:var(--good)"></span><span>Still free this month</span><span class="v">'+inr(leftPos)+'</span></li></ul>';
     $('#mmap').innerHTML=html;
   }
 
@@ -362,51 +363,17 @@
 
   /* ---------- render: savings ---------- */
   var BIKE='<svg viewBox="0 0 34 22" width="34" height="22" aria-hidden="true"><circle cx="6" cy="16" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="28" cy="16" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 16 12 7h8l8 9M12 7 10 3H7M17 7l-2 9H6M20 7l2-4h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  function renderHero(){
-    var g=goal('bike'),s=state.settings,target=goalTarget(g),saved=goalBal(g),left=Math.max(0,target-saved);
-    var pct=target>0?Math.min(1,saved/target)*100:0,rp=Math.min(96,Math.max(4,pct));
-    var gd=pd(s.goalDate),dl=Math.round((gd-today())/DAY);
-    var dlTxt=left<=0?'Funded':(dl>0?dl+' days left':(dl===0?'Today':'Goal date passed'));
-    var sets=state.sets.filter(function(x){return x.goal==='bike'}),avg=getAmt(g.plan,mkOf(vd())),real=false,paceMain,paceSub;
-    if(sets.length){
-      var first=sets.map(function(x){return x.date}).sort()[0];
-      var days=Math.max(30,(today()-pd(first))/DAY+1);
-      avg=sum(sets)/days*30.4;real=true;
-    }
-    if(left<=0){paceMain='Fully funded';paceSub='Go and book the test ride'}
-    else if(avg<=0){paceMain='No pace yet';paceSub='Set a monthly amount for the bike fund'}
-    else{
-      var eta=new Date(Date.now()+left/avg*30.4*DAY);
-      paceMain=eta.toLocaleDateString('en-IN',{month:'short',year:'numeric'});
-      paceSub=inr(avg)+' a month, '+(real?'your actual pace':'your planned pace');
-    }
-    $('#hero').innerHTML=
-      '<div class="saved"><span class="big">'+inr(saved)+'</span><span class="of">in the bike fund, of '+inr(target)+'</span></div>'+
-      '<div class="roadwrap"><div class="road" role="img" aria-label="'+Math.round(pct)+' percent of the bike fund saved">'+
-        '<div class="fill" style="width:'+pct+'%"></div><div class="dash"></div>'+
-        '<div class="rider" style="left:'+rp+'%">'+BIKE+'</div>'+
-        '<div class="flag" style="left:50%">50%</div><div class="flag" style="left:75%">75%</div><div class="flag end" style="left:100%">Keys</div>'+
-      '</div></div>'+
-      '<dl class="stats">'+
-        '<div><dt>To go</dt><dd>'+inr(left)+'</dd></div>'+
-        '<div><dt>Goal date</dt><dd>'+gd.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})+'</dd><dd class="small">'+dlTxt+'</dd></div>'+
-        '<div><dt>At this pace</dt><dd>'+paceMain+'</dd><dd class="small">'+esc(paceSub)+'</dd></div>'+
-      '</dl>';
-  }
   function renderGoals(){
-    var m=M(ui.mk),mk=ui.mk;
-    $('#savTot').textContent=inr(m.reserved)+' planned this month';
-    $('#goalCards').innerHTML=m.rows.map(function(r){
-      var g=r.g,bal=goalBal(g),target=goalTarget(g),pct=target>0?Math.min(100,bal/target*100):0,left=Math.max(0,target-bal);
-      var eta=left<=0?'Target reached.':(r.plan>0?'At '+inr(r.plan)+' a month: about '+Math.ceil(left/r.plan)+' months to go.':'No monthly amount set yet.');
-      var extra='';
-      if(g.id==='tattoo'&&r.plan===0)extra='<p class="sub">Set an amount once the bike plan is on track. It comes out of your spending money.</p>';
-      if(g.id==='liquid')extra='<p class="sub">Build the emergency cushion first: aim for three to six months of essentials.</p>';
-      return '<div class="gcard"><h3>'+esc(g.name)+'</h3><div class="gbig">'+inr(bal)+'<span>of '+inr(target)+'</span></div>'+
-        '<div class="bar"><i class="acc" style="width:'+pct+'%"></i></div>'+
+    var m=M(ui.mk),mk=ui.mk,inGoals=state.goals.reduce(function(a,g){return a+goalBal(g)},0);
+    $('#savTot').textContent=inr(inGoals)+' in goals';
+    var free='<div class="gcard free"><h3>Free money</h3><div class="gbig">'+inr(m.avail)+'</div>'+
+      '<div class="sub">Unspent money rolls in here every month. '+inr(m.carry)+' carried in, plus '+inr(m.pool)+' free this month, minus '+inr(m.spent)+' spent.</div></div>';
+    $('#goalCards').innerHTML=free+m.rows.map(function(r){
+      var g=r.g,bal=goalBal(g),target=goalTarget(g),pct=target>0?Math.min(100,bal/target*100):0;
+      return '<div class="gcard"><h3>'+esc(g.name)+'</h3><div class="gbig">'+inr(bal)+(target>0?'<span>of '+inr(target)+'</span>':'')+'</div>'+
+        (target>0?'<div class="bar"><i class="acc" style="width:'+pct+'%"></i></div>':'')+
         '<div class="sub num">'+inr(r.done)+' set aside in '+esc(monthShort(mk))+' of '+inr(r.plan)+' planned</div>'+
-        '<div class="sub">'+eta+'</div>'+extra+
-        '<label for="plan_'+g.id+'">Planned each month, from '+esc(monthShort(mk))+' on (₹)</label>'+
+        '<label for="plan_'+g.id+'">Planned each month (₹)</label>'+
         '<input id="plan_'+g.id+'" type="number" inputmode="numeric" min="0" step="500" value="'+r.plan+'" data-plan="'+g.id+'"></div>';
     }).join('');
     var items=state.sets.filter(function(x){return x.date.slice(0,7)===mk}).sort(byDateDesc);
@@ -417,10 +384,10 @@
   function renderIncome(){
     var m=M(ui.mk),el=$('#salary');
     if(document.activeElement!==el)el.value=m.sal;
-    $('#salaryHint').textContent='Changing it applies from '+monthName(ui.mk)+' onward. Past months stay as they were.';
-    $('#incTot').textContent='Salary '+inr(m.sal)+' + other '+inr(m.other)+' = '+inr(m.income);
+    $('#salaryHint').textContent=m.salLogged>0?'You have logged your real salary for '+monthName(ui.mk)+', so this figure is not used this month.':'Used until you log the real salary below. Changing it applies from '+monthName(ui.mk)+' onward.';
+    $('#incTot').textContent='Salary '+inr(m.sal)+(m.salLogged>0?' (received)':' (expected)')+' + other '+inr(m.other)+' = '+inr(m.income);
     var items=state.income.filter(function(x){return x.date.slice(0,7)===ui.mk}).sort(byDateDesc);
-    $('#incList').innerHTML=items.length?items.map(function(x){return rowHtml('inc',x,esc(x.note||'Other income'))}).join(''):'<li class="empty" style="display:block">No other income logged this month.</li>';
+    $('#incList').innerHTML=items.length?items.map(function(x){return rowHtml('inc',x,x.kind==='salary'?'Salary'+(x.note?' · '+esc(x.note):''):esc(x.note||'Other income'))}).join(''):'<li class="empty" style="display:block">Nothing logged this month. Log your salary when it arrives.</li>';
   }
 
   /* ---------- render: badges ---------- */
@@ -453,7 +420,7 @@
 
   function renderAll(){
     mc={};
-    renderHeader();renderHome();renderWeekCard();renderLatest();renderOverview();renderExpenses();renderInvest();renderHero();renderGoals();renderIncome();renderBadges();renderOnboard();
+    renderHeader();renderHome();renderWeekCard();renderLatest();renderOverview();renderExpenses();renderInvest();renderGoals();renderIncome();renderBadges();renderOnboard();
   }
   var TABS=['home','exp','inv','sav','more'];
   function showTab(t){
@@ -537,6 +504,8 @@
       if(f){f.hist[ui.mk]=t.value===''?0:num(t.value,getAmt(f.hist,ui.mk));save();renderAll()}
       return;
     }
+    var ds0=t.getAttribute('data-set');
+    if(ds0==='weekCap'){state.settings.weekCap=t.value===''?0:num(t.value,state.settings.weekCap);save();renderAll();return}
     var pl=t.getAttribute('data-plan');
     if(pl){var g=goal(pl);if(g){g.plan[ui.mk]=t.value===''?0:num(t.value,getAmt(g.plan,ui.mk));save();renderAll()}}
   });
@@ -561,41 +530,14 @@
   });
   $('#incForm').addEventListener('submit',function(e){
     e.preventDefault();
-    var a=Number($('#incAmt').value),d=$('#incDate').value;
-    if(!(a>0)||!dateOk(d))return;
-    state.income.push({id:uid(),amount:Math.round(a),date:d,note:$('#incNote').value.trim()});
+    var kind=$('#incKind').value==='other'?'other':'salary',d=$('#incDate').value;
+    var a=Number($('#incAmt').value)||(kind==='salary'?getAmt(state.salary,String(d).slice(0,7)):0);
+    if(!(a>0)){toast('Enter an amount.');return}
+    if(!dateOk(d))return;
+    state.income.push({id:uid(),amount:Math.round(a),date:d,kind:kind,note:$('#incNote').value.trim()});
     save();renderAll();
     $('#incAmt').value='';$('#incNote').value='';
-    toast('Added '+inr(a)+' of income.');
-  });
-  $('#setForm').addEventListener('submit',function(e){
-    e.preventDefault();
-    var a=Number($('#setAmt').value),d=$('#setDate').value,gid=$('#setGoal').value;
-    if(!(a>0)||!dateOk(d)||!goal(gid))return;
-    state.sets.push({id:uid(),goal:gid,amount:Math.round(a),date:d,note:$('#setNote').value.trim()});
-    save();renderAll();
-    $('#setAmt').value='';$('#setNote').value='';
-    toast('Set aside '+inr(a)+' for '+goal(gid).name+'.');
-  });
-  $('#fxForm').addEventListener('submit',function(e){
-    e.preventDefault();
-    var a=Number($('#fxAmt').value),cat=$('#fxCat').value,n=$('#fxName').value.trim()||cat;
-    if(!(a>0))return;
-    var h={};h[ui.mk]=Math.round(a);
-    state.fixed.push({id:uid(),name:n,cat:cat,from:ui.mk,until:'',hist:h});
-    save();renderAll();
-    $('#fxName').value='';$('#fxAmt').value='';
-    toast('Added '+n+' from '+monthName(ui.mk)+' onward.');
-  });
-  $('#invForm').addEventListener('submit',function(e){
-    e.preventDefault();
-    var a=Number($('#invAmt').value),n=$('#invName').value.trim();
-    if(!(a>0)||!n)return;
-    var h={};h[ui.mk]=Math.round(a);
-    state.invest.push({id:uid(),name:n,cat:'Investments',from:ui.mk,until:'',hist:h});
-    save();renderAll();
-    $('#invName').value='';$('#invAmt').value='';
-    toast('Added '+n+' from '+monthName(ui.mk)+' onward.');
+    toast((kind==='salary'?'Salary':'Income')+' of '+inr(a)+' added.');
   });
   $('#salary').addEventListener('input',function(){
     var el=$('#salary');
@@ -624,7 +566,7 @@
     }else if(kind==='income'){
       rows=[['Date','Source','Amount']];
       months.forEach(function(mk){var s=getAmt(state.salary,mk);if(s>0)rows.push([mk+'-01','Salary',s])});
-      state.income.filter(function(x){return inScope(x.date)}).sort(function(a,b){return a.date<b.date?-1:(a.date>b.date?1:0)}).forEach(function(x){rows.push([x.date,x.note||'Other income',x.amount])});
+      state.income.filter(function(x){return inScope(x.date)}).sort(function(a,b){return a.date<b.date?-1:(a.date>b.date?1:0)}).forEach(function(x){rows.push([x.date,x.kind==='salary'?'Salary':'Other',x.note,x.amount])});
     }else if(kind==='savings'){
       rows=[['Date','Goal','Amount','Note']];
       state.sets.filter(function(x){return inScope(x.date)}).sort(function(a,b){return a.date<b.date?-1:(a.date>b.date?1:0)}).forEach(function(x){rows.push([x.date,goal(x.goal).name,x.amount,x.note])});
@@ -636,8 +578,8 @@
         M(mk).rows.forEach(function(r){rows.push([mk,'Savings',r.g.name,'Savings',r.plan,'',r.done])});
       });
     }else{
-      rows=[['Month','Income','Fixed bills','Investments','Savings plan','Spending money','Spent','Left']];
-      months.forEach(function(mk){var m=M(mk);rows.push([mk,m.income,m.fixed,m.invest,m.reserved,m.pool,m.spent,m.left])});
+      rows=[['Month','Income','Fixed bills','Investments','Savings plan','Free this month','Spent','Carried in','Free money']];
+      months.forEach(function(mk){var m=M(mk);rows.push([mk,m.income,m.fixed,m.invest,m.reserved,m.pool,m.spent,m.carry,m.avail])});
     }
     return {rows:rows,text:tsv(rows)};
   }
@@ -654,6 +596,8 @@
   var binds=[
     ['#sBike',function(){return state.settings.bikePrice},function(v){state.settings.bikePrice=v}],
     ['#sGear',function(){return state.settings.gear},function(v){state.settings.gear=v}],
+    ['#sWeek',function(){return state.settings.weekCap},function(v){state.settings.weekCap=v}],
+    ['#sCarry',function(){return state.settings.carryStart},function(v){state.settings.carryStart=v}],
     ['#sEat',function(){return state.settings.eatOut},function(v){state.settings.eatOut=v}],
     ['#sBikeStart',function(){return goal('bike').start},function(v){goal('bike').start=v}],
     ['#sTatTarget',function(){return goal('tattoo').target},function(v){goal('tattoo').target=v}],
@@ -745,11 +689,11 @@
     head(tabName(mk));
     rows.push(['Salary',m.sal]);rows.push(['Other income',m.other]);rows.push(['Fixed bills',m.fixed]);
     rows.push(['Investments',m.invest]);rows.push(['Savings plan (set aside)',m.reserved]);
-    rows.push(['Spending money for the month',m.pool]);rows.push(['Spent so far',m.spent]);rows.push(['Left',m.left]);
+    rows.push(['Free this month, after bills and goals',m.pool]);rows.push(['Spent so far',m.spent]);rows.push(['Carried in from earlier months',m.carry]);rows.push(['Free money now',m.avail]);
     gap();head('EXPENSES');cols(['Date','Category','Amount','Note']);
     state.spends.filter(function(x){return x.date.slice(0,7)===mk}).sort(byDateAsc).forEach(function(x){rows.push([x.date,x.cat,x.amount,x.note])});
-    gap();head('OTHER INCOME');cols(['Date','Note','Amount']);
-    state.income.filter(function(x){return x.date.slice(0,7)===mk}).sort(byDateAsc).forEach(function(x){rows.push([x.date,x.note||'Other income',x.amount])});
+    gap();head('MONEY IN (LOGGED)');cols(['Date','Type','Note','Amount']);
+    state.income.filter(function(x){return x.date.slice(0,7)===mk}).sort(byDateAsc).forEach(function(x){rows.push([x.date,x.kind==='salary'?'Salary':'Other',x.note,x.amount])});
     gap();head('FIXED BILLS');cols(['Bill','Category','Planned','Done']);
     m.fxItems.forEach(function(f){rows.push([f.name,f.cat,getAmt(f.hist,mk),state.paid[mk+'|'+f.id]?'Yes':'No'])});
     gap();head('INVESTMENTS');cols(['Item','Planned','Done']);
@@ -770,8 +714,8 @@
   }
   function buildSyncBody(){
     mc={};
-    var months=syncMonths(),sum=[['Month','Income','Fixed bills','Investments','Savings plan','Spending money','Spent','Left']];
-    months.forEach(function(mk){var m=M(mk);sum.push([tabName(mk),m.income,m.fixed,m.invest,m.reserved,m.pool,m.spent,m.left])});
+    var months=syncMonths(),sum=[['Month','Income','Fixed bills','Investments','Savings plan','Free this month','Spent','Carried in','Free money']];
+    months.forEach(function(mk){var m=M(mk);sum.push([tabName(mk),m.income,m.fixed,m.invest,m.reserved,m.pool,m.spent,m.carry,m.avail])});
     var copy=clone(state);delete copy.sync;
     return {secret:state.sync.secret,action:'sync',months:months.map(monthTab),summary:{tab:'Summary',rows:sum,bold:[0]},backup:JSON.stringify(copy)};
   }

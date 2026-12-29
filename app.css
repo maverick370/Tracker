@@ -273,3 +273,10 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .locktabs{display:flex;gap:8px;margin:14px 0 4px}
 .lt{flex:1;margin:0;padding:10px 8px;font-size:14px;font-weight:600;background:transparent;color:var(--accent);border:1px solid var(--line);border-radius:10px}
 .lt.on{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+
+.ringsub{text-align:center;color:var(--muted);font-size:14px;margin:6px 0 0}
+.capedit{display:flex;align-items:center;gap:12px;margin-top:14px}
+.capedit label{margin:0;flex:1}
+.capedit input{width:120px;margin:0}
+.gcard.free{border-color:var(--accent)}
+details.more.block{margin-top:18px}
