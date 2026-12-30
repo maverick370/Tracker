@@ -167,7 +167,7 @@
     var spent=sum(state.spends.filter(function(x){return x.date.slice(0,7)===mk}));
     var carry=state.settings.carryStart,k;
     for(k=FIRST_MK;k<mk;k=addMonths(k,1)){var pm=M(k);carry+=pm.pool-pm.spent}
-    return {sal:sal,salLogged:salLogged,other:other,income:income,fxItems:fxItems,ivItems:ivItems,fixed:fixed,invest:invest,rows:rows,reserved:reserved,pool:pool,spent:spent,left:pool-spent,carry:carry,avail:carry+pool-spent,days:daysIn(mk)};
+    return {sal:sal,salLogged:salLogged,other:other,income:income,fxItems:fxItems,ivItems:ivItems,fixed:fixed,invest:invest,rows:rows,reserved:reserved,pool:pool,spent:spent,left:pool-spent,carry:carry,days:daysIn(mk)};
   }
   function remDays(mk){var cm=mkOf(vd());if(mk>cm)return daysIn(mk);if(mk<cm)return 0;return daysIn(mk)-vd().getDate()+1}
   function weeksOf(mk){
@@ -251,8 +251,8 @@
     var cls=ratio>=1?'bad':(ratio>=.75?'warn':'good');
     var html='<div class="ringwrap">'+ringSvg(allow>0?Math.max(0,left)/allow:0,cls)+'<div class="ringc"><div class="rn'+(neg?' bad':'')+'">'+inr(neg?-left:left)+'</div><div class="rl">'+(neg?'over this week':label)+'</div></div></div>'+
       '<p class="ringsub">'+esc(sub)+'</p>'+
-      '<dl class="trio"><div><dt>Free money</dt><dd>'+inr(m.avail)+'</dd></div><div><dt>Spent in '+esc(first)+'</dt><dd>'+inr(m.spent)+'</dd></div><div><dt>Carried in</dt><dd>'+inr(m.carry)+'</dd></div></dl>';
-    if(m.avail<0)html+='<p class="msg-bad">You have used '+inr(-m.avail)+' more than your free money. Spend less, or add income.</p>';
+      '<dl class="trio"><div><dt>Left this month</dt><dd>'+inr(m.left)+'</dd></div><div><dt>Spent in '+esc(first)+'</dt><dd>'+inr(m.spent)+'</dd></div><div><dt>Monthly budget</dt><dd>'+inr(m.pool)+'</dd></div></dl>';
+    if(m.left<0&&m.pool>=0)html+='<p class="msg-bad">You have spent '+inr(-m.left)+' more than your salary leaves for this month. Spend less, or add income.</p>';
     if(m.pool<0)html+='<p class="msg-bad">Bills, investments and savings add up to '+inr(-m.pool)+' more than your income this month. Lower an amount or add income.</p>';
     $('#homeHero').innerHTML=html;
   }
@@ -371,8 +371,8 @@
   function renderGoals(){
     var m=M(ui.mk),mk=ui.mk,inGoals=state.goals.reduce(function(a,g){return a+goalBal(g)},0);
     $('#savTot').textContent=inr(inGoals)+' in goals';
-    var free='<div class="gcard free"><h3>Free money</h3><div class="gbig">'+inr(m.avail)+'</div>'+
-      '<div class="sub">Unspent money rolls in here every month. '+inr(m.carry)+' carried in, plus '+inr(m.pool)+' free this month, minus '+inr(m.spent)+' spent.</div></div>';
+    var free='<div class="gcard free"><h3>Carried forward</h3><div class="gbig">'+inr(m.carry)+'</div>'+
+      '<div class="sub">Salary left unspent in earlier months'+(state.settings.carryStart?', plus your starting amount':'')+'. It is saved, not spendable: expenses only come out of the month\u2019s salary.</div></div>';
     $('#goalCards').innerHTML=free+m.rows.map(function(r){
       var g=r.g,bal=goalBal(g),target=goalTarget(g),pct=target>0?Math.min(100,bal/target*100):0;
       return '<div class="gcard"><h3>'+esc(g.name)+'</h3><div class="gbig">'+inr(bal)+(target>0?'<span>of '+inr(target)+'</span>':'')+'</div>'+
@@ -613,8 +613,8 @@
         M(mk).rows.forEach(function(r){rows.push([mk,'Savings',r.g.name,'Savings',r.plan,'',r.done])});
       });
     }else{
-      rows=[['Month','Income','Fixed bills','Investments','Savings plan','Free this month','Spent','Carried in','Free money']];
-      months.forEach(function(mk){var m=M(mk);rows.push([mk,m.income,m.fixed,m.invest,m.reserved,m.pool,m.spent,m.carry,m.avail])});
+      rows=[['Month','Income','Fixed bills','Investments','Savings plan','Free this month','Spent','Left this month','Carried forward (saved)']];
+      months.forEach(function(mk){var m=M(mk);rows.push([mk,m.income,m.fixed,m.invest,m.reserved,m.pool,m.spent,m.left,m.carry])});
     }
     return {rows:rows,text:tsv(rows)};
   }
@@ -739,7 +739,7 @@
     head(tabName(mk));
     rows.push(['Salary',m.sal]);rows.push(['Other income',m.other]);rows.push(['Fixed bills',m.fixed]);
     rows.push(['Investments',m.invest]);rows.push(['Savings plan (set aside)',m.reserved]);
-    rows.push(['Free this month, after bills and goals',m.pool]);rows.push(['Spent so far',m.spent]);rows.push(['Carried in from earlier months',m.carry]);rows.push(['Free money now',m.avail]);
+    rows.push(['Monthly budget, after bills and goals',m.pool]);rows.push(['Spent so far',m.spent]);rows.push(['Left this month',m.left]);rows.push(['Carried forward (saved, not spendable)',m.carry]);
     gap();head('EXPENSES');cols(['Date','Category','Amount','Note']);
     state.spends.filter(function(x){return x.date.slice(0,7)===mk}).sort(byDateAsc).forEach(function(x){rows.push([x.date,x.cat,x.amount,x.note])});
     gap();head('MONEY IN (LOGGED)');cols(['Date','Type','Note','Amount']);
@@ -764,8 +764,8 @@
   }
   function buildSyncBody(){
     mc={};
-    var months=syncMonths(),sum=[['Month','Income','Fixed bills','Investments','Savings plan','Free this month','Spent','Carried in','Free money']];
-    months.forEach(function(mk){var m=M(mk);sum.push([tabName(mk),m.income,m.fixed,m.invest,m.reserved,m.pool,m.spent,m.carry,m.avail])});
+    var months=syncMonths(),sum=[['Month','Income','Fixed bills','Investments','Savings plan','Monthly budget','Spent','Left this month','Carried forward (saved)']];
+    months.forEach(function(mk){var m=M(mk);sum.push([tabName(mk),m.income,m.fixed,m.invest,m.reserved,m.pool,m.spent,m.left,m.carry])});
     var copy=clone(state);delete copy.sync;
     var sb=[0];
     if(state.holdings.length){
