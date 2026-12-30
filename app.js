@@ -574,6 +574,35 @@
     $('#incAmt').value='';$('#incNote').value='';
     toast((kind==='salary'?'Salary':'Income')+' of '+inr(a)+' added.');
   });
+  $('#setForm').addEventListener('submit',function(e){
+    e.preventDefault();
+    var a=Number($('#setAmt').value),d=$('#setDate').value,gid=$('#setGoal').value;
+    if(!(a>0)||!dateOk(d)||!goal(gid))return;
+    state.sets.push({id:uid(),goal:gid,amount:Math.round(a),date:d,note:$('#setNote').value.trim()});
+    save();renderAll();
+    $('#setAmt').value='';$('#setNote').value='';
+    toast('Set aside '+inr(a)+' for '+goal(gid).name+'.');
+  });
+  $('#fxForm').addEventListener('submit',function(e){
+    e.preventDefault();
+    var a=Number($('#fxAmt').value),cat=$('#fxCat').value,n=$('#fxName').value.trim()||cat;
+    if(!(a>0))return;
+    var h={};h[ui.mk]=Math.round(a);
+    state.fixed.push({id:uid(),name:n,cat:cat,from:ui.mk,until:'',hist:h});
+    save();renderAll();
+    $('#fxName').value='';$('#fxAmt').value='';
+    toast('Added '+n+' from '+monthName(ui.mk)+' onward.');
+  });
+  $('#invForm').addEventListener('submit',function(e){
+    e.preventDefault();
+    var a=Number($('#invAmt').value),n=$('#invName').value.trim();
+    if(!(a>0)||!n)return;
+    var h={};h[ui.mk]=Math.round(a);
+    state.invest.push({id:uid(),name:n,cat:'Investments',from:ui.mk,until:'',hist:h});
+    save();renderAll();
+    $('#invName').value='';$('#invAmt').value='';
+    toast('Added '+n+' from '+monthName(ui.mk)+' onward.');
+  });
   $('#salary').addEventListener('input',function(){
     var el=$('#salary');
     state.salary[ui.mk]=el.value===''?0:num(el.value,getAmt(state.salary,ui.mk));
@@ -725,6 +754,9 @@
   });
   $('#autolock').addEventListener('change',function(){var p=getPrefs();p.autolock=$('#autolock').value;setPrefs(p);bump()});
 
+  var APP_VERSION='15';
+  var vt=$('#verTxt');if(vt)vt.textContent='App version '+APP_VERSION;
+  window.addEventListener('error',function(e){try{toast('Something went wrong: '+(e.message||'unknown error'))}catch(x){}});
   /* ---------- google sheet backup ---------- */
   var MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   function tabName(mk){var p=mk.split('-');return MON[+p[1]-1]+' '+p[0]}
