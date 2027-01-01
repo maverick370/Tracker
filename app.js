@@ -256,17 +256,15 @@
     return '<svg class="ring" viewBox="0 0 200 200" aria-hidden="true"><circle class="rt" cx="100" cy="100" r="'+r+'"/><circle class="rf '+cls+'" cx="100" cy="100" r="'+r+'" stroke-dasharray="'+c.toFixed(1)+'" stroke-dashoffset="'+off.toFixed(1)+'" transform="rotate(-90 100 100)"/></svg>';
   }
   function renderHome(){
-    var m=M(ui.mk),mk=ui.mk,cm=mkOf(vd()),cap=state.settings.weekCap,cur=(mk===cm),first=monthName(mk).split(' ')[0];
-    var spent,allow,label,sub;
-    if(cur){var st=weekStats(weekStart(vd()),null);spent=st.spent;allow=st.allow;label='left this week';sub='of your '+inr(cap)+' weekly limit. Resets on Monday.'}
-    else{spent=m.spent;allow=cap*m.days/7;label='left of '+first+' limit';sub='Weekly limit '+inr(cap)+' across the month.'}
-    var left=allow-spent,neg=left<0,ratio=allow>0?spent/allow:(spent>0?1:0);
+    var m=M(ui.mk),mk=ui.mk,first=monthName(mk).split(' ')[0];
+    var left=m.left,neg=left<0,pool=m.pool,ratio=pool>0?m.spent/pool:(m.spent>0?1:0);
     var cls=ratio>=1?'bad':(ratio>=.75?'warn':'good');
-    var html='<div class="ringwrap">'+ringSvg(allow>0?Math.max(0,left)/allow:0,cls)+'<div class="ringc"><div class="rn'+(neg?' bad':'')+'">'+inr(neg?-left:left)+'</div><div class="rl">'+(neg?'over this week':label)+'</div></div></div>'+
-      '<p class="ringsub">'+esc(sub)+'</p>'+
-      '<dl class="trio"><div><dt>Left this month</dt><dd>'+inr(m.left)+'</dd></div><div><dt>Spent in '+esc(first)+'</dt><dd>'+inr(m.spent)+'</dd></div><div><dt>Monthly budget</dt><dd>'+inr(m.pool)+'</dd></div></dl>';
-    if(m.left<0&&m.pool>=0)html+='<p class="msg-bad">You have spent '+inr(-m.left)+' more than your salary leaves for this month. Spend less, or add income.</p>';
-    if(m.pool<0)html+='<p class="msg-bad">Bills, investments and savings add up to '+inr(-m.pool)+' more than your income this month. Lower an amount or add income.</p>';
+    var html='<div class="ringwrap">'+ringSvg(pool>0?Math.max(0,left)/pool:0,cls)+'<div class="ringc"><div class="rn'+(neg?' bad':'')+'">'+inr(neg?-left:left)+'</div><div class="rl">'+(neg?'over your salary':'of salary left')+'</div></div></div>'+
+      '<p class="ringsub">'+esc(first)+' salary, after bills, investments and savings.</p>'+
+      '<dl class="trio"><div><dt>Salary</dt><dd>'+inr(m.income)+'</dd></div><div><dt>Bills &amp; goals</dt><dd>'+inr(m.income-m.pool)+'</dd></div><div><dt>Spent in '+esc(first)+'</dt><dd>'+inr(m.spent)+'</dd></div></dl>';
+    if(m.income<=0)html+='<p class="msg-bad">No salary for this month yet. Add it in More, under Money in, or fill in your expected salary.</p>';
+    else if(m.pool<0)html+='<p class="msg-bad">Bills, investments and savings add up to '+inr(-m.pool)+' more than your income this month. Lower an amount or add income.</p>';
+    else if(m.left<0)html+='<p class="msg-bad">You have spent '+inr(-m.left)+' more than your salary leaves for this month.</p>';
     $('#homeHero').innerHTML=html;
   }
   function renderWeekCard(){
@@ -769,7 +767,7 @@
   });
   $('#autolock').addEventListener('change',function(){var p=getPrefs();p.autolock=$('#autolock').value;setPrefs(p);bump()});
 
-  var APP_VERSION='18';
+  var APP_VERSION='19';
   var vt=$('#verTxt');if(vt)vt.textContent='App version '+APP_VERSION;
   window.addEventListener('error',function(e){try{toast('Something went wrong: '+(e.message||'unknown error'))}catch(x){}});
   /* ---------- google sheet backup ---------- */
