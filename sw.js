@@ -1,5 +1,5 @@
-var CACHE='bfq-v15';
-var FILES=['./','index.html','app.css','app.js','manifest.webmanifest','icon-192.png','icon-512.png','apple-touch-icon.png',
+var CACHE='bfq-v17';
+var FILES=['./','index.html','app.css','app.js','config.js','manifest.webmanifest','icon-192.png','icon-512.png','apple-touch-icon.png',
 'fonts/barlow-condensed-latin-600-normal.woff2','fonts/barlow-condensed-latin-700-normal.woff2',
 'fonts/barlow-condensed-latin-ext-600-normal.woff2','fonts/barlow-condensed-latin-ext-700-normal.woff2',
 'fonts/inter-latin-wght-normal.woff2','fonts/inter-latin-ext-wght-normal.woff2'];

@@ -3,6 +3,8 @@
   'use strict';
   var VAULT_KEY='bfq.vault',PREFS_KEY='bfq.prefs',ITERS=600000;
   var SYNC_RE=/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
+  var MIN_SECRET=4;
+  var CFG_URL=(window.BFQ_CONFIG&&SYNC_RE.test(String(window.BFQ_CONFIG.sheetUrl||'')))?window.BFQ_CONFIG.sheetUrl:'';
   var HTYPES=['Bank / free cash','Foreign cash','Fixed deposit','Recurring deposit','PPF','Mutual funds','Stocks','Gold','Other'];
   var DAY=864e5,START=new Date(2026,11,1),FIRST_MK='2026-12',LAST_MK='2028-12';
   var VARCATS=['Grocery','Cigarettes','Alcohol','Going Out','Eating Out','Transport','Petrol','Snacks','Weed','Other (Variable)'];
@@ -24,7 +26,7 @@
     fixed:FIXCATS.map(function(c,i){return mk1('f'+i,c,c,0)}),
     invest:[mk1('i_sip','SIPs','Investments',0),mk1('i_ppf','PPF','Investments',0),mk1('i_stk','Stocks','Investments',0)],
     income:[],spends:[],sets:[],holdings:[],paid:{},lastCat:'Grocery',
-    sync:{url:'',secret:'',enabled:false}
+    sync:{url:'',secret:'',enabled:false},syncBase:''
   };
 
   var $=function(s){return document.querySelector(s)};
@@ -82,6 +84,7 @@
       if(VARCATS.indexOf(p.lastCat)>=0)st.lastCat=p.lastCat;
     }
     if(p.sync&&typeof p.sync==='object')st.sync={url:(typeof p.sync.url==='string'&&SYNC_RE.test(p.sync.url))?p.sync.url:'',secret:String(p.sync.secret||'').slice(0,200),enabled:p.sync.enabled===true};
+    st.syncBase=(typeof p.syncBase==='string'&&p.syncBase.length<3e6)?p.syncBase:'';
     if(Array.isArray(p.holdings))st.holdings=p.holdings.filter(function(x){return x&&typeof x.name==='string'&&isFinite(x.amount)&&x.amount>=0}).map(function(x){return {id:String(x.id||uid()),name:x.name.slice(0,40),type:HTYPES.indexOf(x.type)>=0?x.type:'Other',amount:Math.round(+x.amount)}});
     if(!MK_RE.test(st.settings.startMonth)||st.settings.startMonth<'2026-12'||st.settings.startMonth>LAST_MK)st.settings.startMonth='2026-12';
     applyStart(st.settings.startMonth);
@@ -106,7 +109,7 @@
     return crypto.subtle.decrypt({name:'AES-GCM',iv:b64d(blob.iv)},key,b64d(blob.ct)).then(function(buf){return JSON.parse(dec.decode(buf))});
   }
   var saveChain=Promise.resolve();
-  function save(){
+  function save(quiet){
     if(!vaultKey||!state)return saveChain;
     saveChain=saveChain.then(function(){
       var iv=crypto.getRandomValues(new Uint8Array(12));
@@ -114,7 +117,7 @@
         vault.iv=b64e(iv);vault.ct=b64e(ct);
         try{localStorage.setItem(VAULT_KEY,JSON.stringify(vault));canSave=true}catch(err){canSave=false}
         $('#saveWarn').hidden=canSave;
-        scheduleSync();
+        if(quiet!==true)scheduleSync();
       });
     }).catch(function(){canSave=false;$('#saveWarn').hidden=false});
     return saveChain;
@@ -678,6 +681,7 @@
     binds.forEach(function(b){$(b[0]).value=b[1]()});
     $('#sGoal').value=state.settings.goalDate;
     $('#syUrl').value=state.sync.url;$('#syKey').value=state.sync.secret;$('#syOn').checked=state.sync.enabled;
+    if(!state.sync.url&&CFG_URL)$('#syUrl').value=CFG_URL;
     renderSyncStatus();
     fillSelects();
   }
@@ -693,13 +697,14 @@
     var keep=state.sync;
     state=normalize(obj);ui.cat=state.lastCat;
     state.sync=sync||(keep&&keep.url?keep:state.sync);
+    state.syncBase=JSON.stringify(dataOf(state));
     return save().then(function(){syncInputs();renderChips();renderAll();(sayFn||say)(msg)});
   }
   $('#copyEncBtn').addEventListener('click',function(){
     saveChain.then(function(){copyText('BFQ1.'+btoa(JSON.stringify(vault)),'Encrypted backup copied. It opens only with your passcode.')});
   });
   $('#copyPlainBtn').addEventListener('click',function(){
-    var plain=clone(state);delete plain.sync;
+    var plain=clone(state);delete plain.sync;delete plain.syncBase;
     copyText(JSON.stringify(plain),'Readable backup copied. Anyone who has it can read your numbers, so keep it private.');
   });
   $('#restoreFile').addEventListener('change',function(){
@@ -754,7 +759,7 @@
   });
   $('#autolock').addEventListener('change',function(){var p=getPrefs();p.autolock=$('#autolock').value;setPrefs(p);bump()});
 
-  var APP_VERSION='15';
+  var APP_VERSION='17';
   var vt=$('#verTxt');if(vt)vt.textContent='App version '+APP_VERSION;
   window.addEventListener('error',function(e){try{toast('Something went wrong: '+(e.message||'unknown error'))}catch(x){}});
   /* ---------- google sheet backup ---------- */
@@ -762,7 +767,7 @@
   function tabName(mk){var p=mk.split('-');return MON[+p[1]-1]+' '+p[0]}
   function byDateAsc(a,b){return a.date<b.date?-1:(a.date>b.date?1:(a.id<b.id?-1:(a.id>b.id?1:0)))}
   function sum_(a){return a.reduce(function(t,x){return t+x.amount},0)}
-  function syncOn(){return !!(state&&state.sync&&state.sync.enabled&&SYNC_RE.test(state.sync.url)&&state.sync.secret.length>=12)}
+  function syncOn(){return !!(state&&state.sync&&state.sync.enabled&&SYNC_RE.test(state.sync.url)&&state.sync.secret.length>=MIN_SECRET)}
   function monthTab(mk){
     var m=M(mk),rows=[],bold=[],n;
     function head(t){bold.push(rows.length);rows.push([t])}
@@ -798,7 +803,7 @@
     mc={};
     var months=syncMonths(),sum=[['Month','Income','Fixed bills','Investments','Savings plan','Monthly budget','Spent','Left this month','Carried forward (saved)']];
     months.forEach(function(mk){var m=M(mk);sum.push([tabName(mk),m.income,m.fixed,m.invest,m.reserved,m.pool,m.spent,m.left,m.carry])});
-    var copy=clone(state);delete copy.sync;
+    var copy=dataOf(state);
     var sb=[0];
     if(state.holdings.length){
       sum.push([]);sb.push(sum.length);sum.push(['WHERE MY MONEY IS']);sb.push(sum.length);sum.push(['Place','Type','Amount']);
@@ -815,13 +820,14 @@
   }
   function parseCode(c){
     if(c.indexOf('BFQS.')!==0)return null;
-    try{var o=JSON.parse(decodeURIComponent(escape(atob(c.slice(5)))));return(SYNC_RE.test(o.u)&&String(o.s).length>=12)?{url:o.u,secret:String(o.s)}:null}catch(e){return null}
+    try{var o=JSON.parse(decodeURIComponent(escape(atob(c.slice(5)))));return(SYNC_RE.test(o.u)&&String(o.s).length>=MIN_SECRET)?{url:o.u,secret:String(o.s)}:null}catch(e){return null}
   }
   function whenStr(ts){try{return new Date(ts).toLocaleString([], {day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}catch(e){return ''}}
   function renderSyncStatus(){
     var el=$('#syStatus');if(!el||!state)return;
     if(!syncOn()){el.textContent=(state.sync&&state.sync.url)?'Paused. Tick the box and press Save to turn it on.':'Not turned on yet.';return}
     var p=getPrefs(),l=p.lastSync,s='';
+    if(p.syncHalt){el.textContent='Paused. The sheet did not accept the secret code, or it is locked. Check the code here matches the script, then press Save. If the sheet says it is locked, run resetLock in the script.';return}
     if(l)s=(l.ok?'Last backed up ':'Last attempt ')+whenStr(l.t)+'. '+(l.ok?'':l.msg+' ');
     if(p.syncDirty&&!(l&&!l.ok))s+='Changes waiting to be backed up.';
     else if(l&&l.ok)s+='Everything is backed up.';
@@ -834,16 +840,69 @@
     var p=getPrefs();p.syncDirty=true;setPrefs(p);renderSyncStatus();
     clearTimeout(syncTimer);syncTimer=setTimeout(function(){runSync()},8000);
   }
+  /* Three-way merge: what this device has, what it had at the last sync, and what the sheet has now. */
+  function dataOf(st){var c=clone(st);delete c.sync;delete c.syncBase;return c}
+  function eqJ(a,b){return JSON.stringify(a)===JSON.stringify(b)}
+  function mergeMap(L,B,R){
+    var keys={},out={};
+    [L,B,R].forEach(function(o){Object.keys(o||{}).forEach(function(k){keys[k]=1})});
+    Object.keys(keys).forEach(function(k){
+      var l=(L||{})[k],b=(B||{})[k],r=(R||{})[k],v;
+      if(eqJ(l,r))v=l;else if(eqJ(l,b))v=r;else if(eqJ(r,b))v=l;else v=(l===undefined?r:l);
+      if(v!==undefined)out[k]=v;
+    });
+    return out;
+  }
+  function byId(a){var o={};(a||[]).forEach(function(x){o[x.id]=x});return o}
+  function mergeList(L,B,R){
+    var m=mergeMap(byId(L),byId(B),byId(R)),seen={},out=[];
+    (L||[]).concat(R||[]).forEach(function(x){if(m[x.id]&&!seen[x.id]){seen[x.id]=1;out.push(m[x.id])}});
+    return out;
+  }
+  function mergeState(L,B,R){
+    var out=clone(L);
+    ['spends','income','sets','holdings','fixed','invest','goals'].forEach(function(f){out[f]=mergeList(L[f],B&&B[f],R[f])});
+    out.settings=mergeMap(L.settings,B&&B.settings,R.settings);
+    out.salary=mergeMap(L.salary,B&&B.salary,R.salary);
+    out.paid=mergeMap(L.paid,B&&B.paid,R.paid);
+    return out;
+  }
+  var lastRun=0;
   function runSync(){
     if(!syncOn())return Promise.resolve();
     clearTimeout(syncTimer);
     if(navigator.onLine===false){renderSyncStatus();return Promise.resolve()}
     if(syncing){syncAgain=true;return Promise.resolve()}
-    syncing=true;
-    return saveChain.then(function(){return callSheet(state.sync.url,buildSyncBody())}).then(function(j){
-      if(j&&j.ok)setLast(true,'');
-      else setLast(false,'The sheet said: '+(j&&j.error?j.error:'no reason given')+'. Check that the secret phrase matches the one in the script.');
+    if(getPrefs().syncHalt){renderSyncStatus();return Promise.resolve()}
+    syncing=true;lastRun=Date.now();
+    var url=state.sync.url,secret=state.sync.secret,snap;
+    return saveChain.then(function(){
+      snap=JSON.stringify(dataOf(state));
+      return callSheet(url,{secret:secret,action:'restore'});
+    }).then(function(j){
+      var R=null;
+      if(j&&j.ok&&j.backup){
+        var parsed;try{parsed=JSON.parse(j.backup);if(!parsed||!Array.isArray(parsed.spends))throw 0}catch(x){throw new Error('unreadable:the sheet backup could not be read')}
+        var keepStart=state.settings.startMonth;R=dataOf(normalize(parsed));applyStart(keepStart);
+      }else if(!(j&&(j.ok||/no backup/.test(String(j.error||''))))){
+        throw {sheet:(j&&j.error)||'no reason given'};
+      }
+      if(JSON.stringify(dataOf(state))!==snap){syncAgain=true;return null}
+      var L=JSON.parse(snap),B=state.syncBase?JSON.parse(state.syncBase):null;
+      var merged=R?mergeState(L,B,R):L;
+      var pulled=!eqJ(merged,L);
+      if(pulled){var s0=state.sync,b0=state.syncBase;state=normalize(merged);state.sync=s0;state.syncBase=b0;ui.cat=state.lastCat;if(ui.mk<FIRST_MK)ui.mk=FIRST_MK}
+      var data=dataOf(state);
+      var push=(!R||!eqJ(data,R))?callSheet(url,Object.assign(buildSyncBody(),{secret:secret})):Promise.resolve({ok:true});
+      return push.then(function(r){
+        if(!(r&&r.ok))throw {sheet:(r&&r.error)||'no reason given'};
+        state.syncBase=JSON.stringify(data);
+        save(true);
+        if(pulled){syncInputs();renderChips();renderAll()}
+        setLast(true,'');
+      });
     }).catch(function(err){
+      if(err&&err.sheet){if(/wrong secret|locked/.test(err.sheet)){var ph=getPrefs();ph.syncHalt=true;setPrefs(ph)}setLast(false,'The sheet said: '+err.sheet+'. Check that the secret phrase matches the one in the script.');return}
       var m=String(err&&err.message||''),why=err&&err.name==='AbortError'?'it took too long':(m.indexOf('unreadable:')===0?'Google sent back: "'+(m.slice(11)||'an empty page')+'"':'the browser could not reach or read the reply ('+(m||'network error')+')');
       setLast(false,'Could not confirm: '+why+'. Open your sheet to check. The app will try again.');
     }).then(function(){syncing=false;if(syncAgain){syncAgain=false;scheduleSync()}});
@@ -853,8 +912,9 @@
     var url=$('#syUrl').value.trim(),key=$('#syKey').value,on=$('#syOn').checked,msg=$('#syMsg');
     if(!url&&!on){state.sync={url:'',secret:'',enabled:false};save();renderSyncStatus();msg.textContent='Saved. Backup is off.';return}
     if(!SYNC_RE.test(url)){msg.textContent='That address does not look right. It should start with https://script.google.com/macros/s/ and end with /exec.';return}
-    if(key.length<12){msg.textContent='The secret phrase must be at least 12 characters, the same one you put in the script.';return}
+    if(key.length<MIN_SECRET){msg.textContent='The secret code must be at least 4 characters, the same one you put in the script.';return}
     state.sync={url:url,secret:key,enabled:on};
+    var pq=getPrefs();pq.syncHalt=false;setPrefs(pq);
     save().then(function(){
       if(on){msg.textContent='Saved. Backing up now…';return runSync().then(function(){var l=getPrefs().lastSync;msg.textContent=l&&l.ok?'Done. Open your Google Sheet to see the tabs.':'Saved, but the first backup could not be confirmed. Open your sheet to check.'})}
       msg.textContent='Saved. Backup is paused.';renderSyncStatus();
@@ -876,7 +936,7 @@
   var syArmed=false,syT=null;
   $('#syRestore').addEventListener('click',function(){
     var b=$('#syRestore'),msg=$('#syMsg'),url=$('#syUrl').value.trim(),key=$('#syKey').value;
-    if(!SYNC_RE.test(url)||key.length<12){msg.textContent='Enter the web app address and the secret phrase above first.';return}
+    if(!SYNC_RE.test(url)||key.length<MIN_SECRET){msg.textContent='Enter the web app address and the secret phrase above first.';return}
     if(!syArmed){syArmed=true;b.textContent='Tap again to replace this app\u2019s data';msg.textContent='This replaces what is in the app now with the copy in your Google Sheet.';syT=setTimeout(function(){syArmed=false;b.textContent='Restore from Google Sheet'},5000);return}
     clearTimeout(syT);syArmed=false;b.textContent='Restore from Google Sheet';
     msg.textContent='Fetching your backup…';
@@ -891,6 +951,7 @@
     if(!state||!syncOn())return;
     if(document.hidden){if(getPrefs().syncDirty)runSync()}
     else if(getPrefs().syncDirty)scheduleSync();
+    else if(Date.now()-lastRun>60000)runSync();
   });
   window.addEventListener('online',function(){if(state&&syncOn()&&getPrefs().syncDirty)runSync()});
 
@@ -925,7 +986,7 @@
     syncInputs();setDates();renderChips();renderAll();
     $('#lock').hidden=true;$('#app').hidden=false;showTab('home');
     bump();
-    if(syncOn()&&getPrefs().syncDirty)scheduleSync();
+    if(syncOn())setTimeout(function(){runSync()},1500);
     try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
   }
   $('#lockForm').addEventListener('submit',function(e){
@@ -933,11 +994,13 @@
     var p=$('#lockPass').value;lockMsg('');
     if(setupMode){
       if(p.length<4){lockMsg('Use at least 4 digits.');return}
-      if(p!==$('#lockPass2').value){lockMsg('The two passcodes do not match.');return}
+      var oneCode=(lockMode==='restore'&&!!CFG_URL);
+      if(!oneCode&&p!==$('#lockPass2').value){lockMsg('The two passcodes do not match.');return}
       var code=$('#lockCode').value.trim(),url=$('#lockUrl').value.trim(),key=$('#lockKey').value,cfg=null;
-      if(lockMode==='restore'){
+      if(oneCode){cfg={url:CFG_URL,secret:p}}
+      else if(lockMode==='restore'){
         if(code){cfg=parseCode(code);if(!cfg){lockMsg('That setup code is not valid. Copy it again from the other device.');return}}
-        else if(url||key){if(!SYNC_RE.test(url)||key.length<12){lockMsg('Check the web app address and the secret phrase (at least 12 characters).');return}cfg={url:url,secret:key}}
+        else if(url||key){if(!SYNC_RE.test(url)||key.length<MIN_SECRET){lockMsg('Check the web app address and the secret code (at least 4 characters).');return}cfg={url:url,secret:key}}
         else{lockMsg('Paste your setup code first.');return}
       }
       lockBusy(true);
@@ -968,8 +1031,15 @@
   function setLockMode(m){
     lockMode=m;lockMsg('');
     Array.prototype.forEach.call(document.querySelectorAll('#lockTabs .lt'),function(b){var on=b.getAttribute('data-mode')===m;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
-    $('#lockRestore').hidden=m!=='restore';
-    if(m==='restore'){
+    var one=(m==='restore'&&!!CFG_URL);
+    $('#lockRestore').hidden=(m!=='restore')||one;
+    $('#lockPass2Wrap').hidden=one;$('#lockPass2').required=!one;
+    if(one){
+      $('#lockTitle').textContent='Enter your code';
+      $('#lockText').textContent='Use the same code as on your other device. Your data comes back from your Google Sheet, and the same code unlocks this device.';
+      $('#lockPassLabel').textContent='Your code';
+      $('#lockGo').textContent='Restore my data';
+    }else if(m==='restore'){
       $('#lockTitle').textContent='Restore your data';
       $('#lockText').textContent='Paste the setup code, then choose a new PIN for this device. Your data comes back from your Google Sheet.';
       $('#lockPassLabel').textContent='New PIN for this device (4 digits or more)';

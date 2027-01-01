@@ -199,7 +199,7 @@
           <label for="incKind">Type</label>
           <select id="incKind"><option value="salary">Salary received</option><option value="other">Other income</option></select>
           <label for="incAmt">Amount (₹), blank uses your expected salary</label>
-          <input id="incAmt" type="number" inputmode="numeric" min="1" step="1" placeholder="82800">
+          <input id="incAmt" type="number" inputmode="numeric" min="1" step="1" placeholder="leave blank for expected salary">
           <label for="incDate">Date</label>
           <input id="incDate" type="date" min="2026-12-01" required>
           <label for="incNote">Note (optional)</label>
@@ -323,6 +323,7 @@
   </nav>
 </div>
 <div id="toast" hidden><span id="toastText"></span><button type="button" id="undoBtn">Undo</button></div>
+<script src="config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
