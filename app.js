@@ -7,8 +7,8 @@
   var CFG_URL=(window.BFQ_CONFIG&&SYNC_RE.test(String(window.BFQ_CONFIG.sheetUrl||'')))?window.BFQ_CONFIG.sheetUrl:'';
   var HTYPES=['Bank / free cash','Foreign cash','Fixed deposit','Recurring deposit','PPF','Mutual funds','Stocks','Gold','Other'];
   var DAY=864e5,START=new Date(2026,11,1),FIRST_MK='2026-12',LAST_MK='2028-12';
-  var VARCATS=['Grocery','Cigarettes','Alcohol','Going Out','Eating Out','Transport','Petrol','Snacks','Weed','Other (Variable)'];
-  var FIXCATS=['Rent','Electricity','Water','WiFi','Phone Bills','Drum Classes','Cook','Cleaning','Subscriptions','Other (Fixed)'];
+  var VARCATS=['Grocery','Cigarettes','Alcohol','Going Out','Eating Out','Transport','Petrol','Snacks','Weed','Movie Tickets','Gig Tickets','Health','Clothes & Shopping','Music Gear','Gifts','Grooming','Family','House Maintenance','Fees & Fines','Other (Variable)'];
+  var FIXCATS=['Rent','Electricity','Water','WiFi','Phone Bills','Drum Classes','Cook','Cleaning','Subscriptions','Gym','Insurance','Other (Fixed)'];
   var INVCATS=['Investments'];
   var CATMAP={'Groceries':'Grocery','Travel & petrol':'Petrol','Social':'Going Out','Eating out':'Eating Out','Other':'Other (Variable)'};
   function clone(o){return JSON.parse(JSON.stringify(o))}
@@ -42,12 +42,12 @@
   function monthName(mk){return mkDate(mk).toLocaleDateString('en-IN',{month:'long',year:'numeric'})}
   function monthShort(mk){return mkDate(mk).toLocaleDateString('en-IN',{month:'short'})}
   function weekStart(d){var x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.setDate(x.getDate()-((x.getDay()+6)%7));return x}
-  function inr(n){var r=Math.round(n);return (r<0?'−':'')+'₹'+Math.abs(r).toLocaleString('en-IN')}
+  function inr(n){var x=Math.round(n*100)/100,w=Math.abs(x),f=Math.abs(w-Math.round(w))>0.004;return (x<0?'−':'')+'₹'+w.toLocaleString('en-IN',f?{minimumFractionDigits:2,maximumFractionDigits:2}:{maximumFractionDigits:0})}
   function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
   function short(s){return pd(s).toLocaleDateString('en-IN',{day:'numeric',month:'short'})}
   function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
   function num(v,fb){var n=Number(v);return isFinite(n)&&n>=0?n:fb}
-  function sum(arr){return arr.reduce(function(a,x){return a+x.amount},0)}
+  function sum(arr){return Math.round(arr.reduce(function(a,x){return a+x.amount},0)*100)/100}
   function byDateDesc(a,b){return a.date<b.date?1:(a.date>b.date?-1:(a.id<b.id?1:(a.id>b.id?-1:0)))}
   function getAmt(hist,mk){
     var keys=Object.keys(hist).sort(),best=null,i;
@@ -232,6 +232,16 @@
     'Petrol':'<path d="M5 20.5V5a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v15.5"/><path d="M4 20.5h11M7 8.5h5M14 9h2.5a1.5 1.5 0 0 1 1.5 1.5V16a1.5 1.5 0 0 0 3 0V9l-2-2"/>',
     'Snacks':'<circle cx="12" cy="12" r="8.5"/><circle cx="9" cy="10" r="0.9"/><circle cx="14.5" cy="9" r="0.9"/><circle cx="13" cy="14.5" r="0.9"/><circle cx="8.5" cy="14.5" r="0.9"/>',
     'Weed':'<path d="M12 21v-8M12 13c-3-.5-6-3-6.5-7 4 .3 6.5 2.5 6.5 7zM12 13c3-.5 6-3 6.5-7-4 .3-6.5 2.5-6.5 7z"/>',
+    'Movie Tickets':'<path d="M3 9a2 2 0 0 0 0 6v3h18v-3a2 2 0 0 1 0-6V6H3z"/><path d="M14 6v12" stroke-dasharray="2 2"/>',
+    'Gig Tickets':'<path d="M12 3.5a3 3 0 0 0-3 3V12a3 3 0 0 0 6 0V6.5a3 3 0 0 0-3-3z"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5V21M9 21h6"/>',
+    'Health':'<path d="M9 3.5h6v5.5h5.5v6H15v5.5H9V15H3.5V9H9z"/>',
+    'Clothes & Shopping':'<path d="M6 8h12l1 12.5H5z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/>',
+    'Music Gear':'<path d="M9 17.5V5.5l10-2v12"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/>',
+    'Gifts':'<path d="M4 9h16v3H4zM5.5 12v8.5h13V12M12 9v11.5"/><path d="M12 9c-2.5 0-4-1-4-2.5S10 4 12 9c2-5 4-3.5 4-2.5S14.500 9 12 9z"/>',
+    'Grooming':'<path d="M6 4l8.500 8.500M6 20l8.500-8.500M14.500 12.500L20 7.500M14.500 12.500L20 17"/><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/>',
+    'Family':'<circle cx="9" cy="8" r="3"/><path d="M3.500 20v-1.500a5.500 5.500 0 0 1 11 0V20"/><circle cx="17" cy="9" r="2.200"/><path d="M16.500 14a4.500 4.500 0 0 1 4 4.500V20"/>',
+    'House Maintenance':'<path d="M3.500 11.500L12 4l8.500 7.500M6 10v10h12V10"/><path d="M10 20v-5h4v5"/>',
+    'Fees & Fines':'<path d="M6 3.500h9l3 3V20.500H6z"/><path d="M9 10.500h6M9 14h6M9 17.500h3"/>',
     'Other (Variable)':'<circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/>'
   };
   function ic(cat){return '<svg viewBox="0 0 24 24" aria-hidden="true">'+(ICON[cat]||ICON['Other (Variable)'])+'</svg>'}
@@ -549,14 +559,14 @@
   });
 
   /* ---------- forms ---------- */
-  $('#spAmt').addEventListener('input',function(){var v=this.value.replace(/\D/g,'').replace(/^0+(?=\d)/,'').slice(0,7);if(v!==this.value)this.value=v});
+  $('#spAmt').addEventListener('input',function(){var v=this.value.replace(/[^\d.]/g,'');var i=v.indexOf('.');if(i>=0)v=v.slice(0,i+1)+v.slice(i+1).replace(/\./g,'').slice(0,2);v=v.replace(/^0+(?=\d)/,'').slice(0,10);if(v!==this.value)this.value=v});
   $('#spClear').addEventListener('click',function(){$('#spAmt').value='';$('#spNote').value='';$('#spAmt').focus()});
   $('#spForm').addEventListener('submit',function(e){
     e.preventDefault();
     var a=Number($('#spAmt').value),d=$('#spDate').value,cat=ui.cat;
     if(!(a>0)){toast('Enter an amount first.');return}
     if(!dateOk(d))return;
-    state.spends.push({id:uid(),amount:Math.round(a),date:d,cat:cat,note:$('#spNote').value.trim()});
+    state.spends.push({id:uid(),amount:Math.round(a*100)/100,date:d,cat:cat,note:$('#spNote').value.trim()});
     save();renderAll();
     $('#spAmt').value='';$('#spNote').value='';$('#spDate').value=defaultDate();
     var msg=inr(a)+' logged under '+cat+'.';
@@ -759,14 +769,14 @@
   });
   $('#autolock').addEventListener('change',function(){var p=getPrefs();p.autolock=$('#autolock').value;setPrefs(p);bump()});
 
-  var APP_VERSION='17';
+  var APP_VERSION='18';
   var vt=$('#verTxt');if(vt)vt.textContent='App version '+APP_VERSION;
   window.addEventListener('error',function(e){try{toast('Something went wrong: '+(e.message||'unknown error'))}catch(x){}});
   /* ---------- google sheet backup ---------- */
   var MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   function tabName(mk){var p=mk.split('-');return MON[+p[1]-1]+' '+p[0]}
   function byDateAsc(a,b){return a.date<b.date?-1:(a.date>b.date?1:(a.id<b.id?-1:(a.id>b.id?1:0)))}
-  function sum_(a){return a.reduce(function(t,x){return t+x.amount},0)}
+  function sum_(a){return Math.round(a.reduce(function(t,x){return t+x.amount},0)*100)/100}
   function syncOn(){return !!(state&&state.sync&&state.sync.enabled&&SYNC_RE.test(state.sync.url)&&state.sync.secret.length>=MIN_SECRET)}
   function monthTab(mk){
     var m=M(mk),rows=[],bold=[],n;
