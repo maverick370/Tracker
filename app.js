@@ -25,7 +25,7 @@
     ],
     fixed:FIXCATS.map(function(c,i){return mk1('f'+i,c,c,0)}),
     invest:[mk1('i_sip','SIPs','Investments',0),mk1('i_ppf','PPF','Investments',0),mk1('i_stk','Stocks','Investments',0)],
-    income:[],spends:[],sets:[],holdings:[],paid:{},lastCat:'Grocery',
+    income:[],spends:[],sets:[],holdings:[],paid:{},skip:{},lastCat:'Grocery',
     sync:{url:'',secret:'',enabled:false},syncBase:''
   };
 
@@ -81,6 +81,7 @@
       if(Array.isArray(p.fixed))st.fixed=cleanItems(p.fixed,FIXCATS);
       if(Array.isArray(p.invest))st.invest=cleanItems(p.invest,INVCATS);
       if(p.paid&&typeof p.paid==='object')Object.keys(p.paid).forEach(function(k){if(p.paid[k]===true)st.paid[k]=true});
+      if(p.skip&&typeof p.skip==='object')Object.keys(p.skip).forEach(function(k){if(p.skip[k]===true)st.skip[k]=true});
       if(VARCATS.indexOf(p.lastCat)>=0)st.lastCat=p.lastCat;
     }
     if(p.sync&&typeof p.sync==='object')st.sync={url:(typeof p.sync.url==='string'&&SYNC_RE.test(p.sync.url))?p.sync.url:'',secret:String(p.sync.secret||'').slice(0,200),enabled:p.sync.enabled===true};
@@ -88,7 +89,7 @@
     if(Array.isArray(p.holdings))st.holdings=p.holdings.filter(function(x){return x&&typeof x.name==='string'&&isFinite(x.amount)&&x.amount>=0}).map(function(x){return {id:String(x.id||uid()),name:x.name.slice(0,40),type:HTYPES.indexOf(x.type)>=0?x.type:'Other',amount:Math.round(+x.amount)}});
     if(!MK_RE.test(st.settings.startMonth)||st.settings.startMonth<'2026-12'||st.settings.startMonth>LAST_MK)st.settings.startMonth='2026-12';
     applyStart(st.settings.startMonth);
-    if(Array.isArray(p.income))st.income=p.income.filter(validEntry).map(function(x){return {id:String(x.id||uid()),amount:x.amount,date:x.date,kind:x.kind==='salary'?'salary':'other',note:String(x.note||'').slice(0,60)}});
+    if(Array.isArray(p.income))st.income=p.income.filter(validEntry).map(function(x){return {id:String(x.id||uid()),amount:x.amount,date:x.date,kind:(x.kind==='salary'||x.kind==='extra')?x.kind:'other',note:String(x.note||'').slice(0,60)}});
     if(Array.isArray(p.spends))st.spends=p.spends.filter(validEntry).map(function(x){
       var c=VARCATS.indexOf(x.cat)>=0?x.cat:(CATMAP[x.cat]||'Other (Variable)');
       return {id:String(x.id||uid()),amount:x.amount,date:x.date,cat:c,note:String(x.note||'').slice(0,60)};
@@ -151,13 +152,15 @@
   /* ---------- maths ---------- */
   var mc={};
   function activeItems(list,mk){return list.filter(function(f){return f.from<=mk&&(!f.until||mk<=f.until)})}
-  function totalOf(items,mk){return items.reduce(function(a,f){return a+getAmt(f.hist,mk)},0)}
+  function isSkip(mk,f){return !!(state.skip&&state.skip[mk+'|'+f.id])}
+  function totalOf(items,mk){return items.reduce(function(a,f){return a+(isSkip(mk,f)?0:getAmt(f.hist,mk))},0)}
+  function unpaidOf(items,mk){return items.reduce(function(a,f){return a+((isSkip(mk,f)||state.paid[mk+'|'+f.id])?0:getAmt(f.hist,mk))},0)}
   function M(mk){return mc[mk]||(mc[mk]=monthCalc(mk))}
   function monthCalc(mk){
     var inc=state.income.filter(function(x){return x.date.slice(0,7)===mk});
     var salLogged=sum(inc.filter(function(x){return x.kind==='salary'}));
     var sal=salLogged>0?salLogged:getAmt(state.salary,mk);
-    var other=sum(inc.filter(function(x){return x.kind!=='salary'}));
+    var other=sum(inc.filter(function(x){return x.kind==='other'})),extra=sum(inc.filter(function(x){return x.kind==='extra'}));
     var fxItems=activeItems(state.fixed,mk),ivItems=activeItems(state.invest,mk);
     var fixed=totalOf(fxItems,mk),invest=totalOf(ivItems,mk);
     var rows=state.goals.map(function(g){
@@ -165,12 +168,13 @@
       var done=sum(state.sets.filter(function(x){return x.goal===g.id&&x.date.slice(0,7)===mk}));
       return {g:g,plan:plan,done:done,reserved:Math.max(plan,done)};
     });
-    var reserved=rows.reduce(function(a,r){return a+r.reserved},0);
+    var reserved=rows.reduce(function(a,r){return a+r.reserved},0),goalToSet=rows.reduce(function(a,r){return a+Math.max(0,r.plan-r.done)},0);
+    var toPay=unpaidOf(fxItems,mk)+unpaidOf(ivItems,mk)+goalToSet;
     var income=sal+other,pool=income-fixed-invest-reserved;
     var spent=sum(state.spends.filter(function(x){return x.date.slice(0,7)===mk}));
     var carry=state.settings.carryStart,k;
     for(k=FIRST_MK;k<mk;k=addMonths(k,1)){var pm=M(k);carry+=pm.pool-pm.spent}
-    return {sal:sal,salLogged:salLogged,other:other,income:income,fxItems:fxItems,ivItems:ivItems,fixed:fixed,invest:invest,rows:rows,reserved:reserved,pool:pool,spent:spent,left:pool-spent,carry:carry,days:daysIn(mk)};
+    return {sal:sal,salLogged:salLogged,other:other,extra:extra,toPay:toPay,income:income,fxItems:fxItems,ivItems:ivItems,fixed:fixed,invest:invest,rows:rows,reserved:reserved,pool:pool,spent:spent,left:pool-spent,carry:carry,days:daysIn(mk)};
   }
   function remDays(mk){var cm=mkOf(vd());if(mk>cm)return daysIn(mk);if(mk<cm)return 0;return daysIn(mk)-vd().getDate()+1}
   function weeksOf(mk){
@@ -262,6 +266,7 @@
     var html='<div class="ringwrap">'+ringSvg(pool>0?Math.max(0,left)/pool:0,cls)+'<div class="ringc"><div class="rn'+(neg?' bad':'')+'">'+inr(neg?-left:left)+'</div><div class="rl">'+(neg?'over your salary':'of salary left')+'</div></div></div>'+
       '<p class="ringsub">'+esc(first)+' salary, after bills, investments and savings.</p>'+
       '<dl class="trio"><div><dt>Salary</dt><dd>'+inr(m.income)+'</dd></div><div><dt>Bills &amp; goals</dt><dd>'+inr(m.income-m.pool)+'</dd></div><div><dt>Spent in '+esc(first)+'</dt><dd>'+inr(m.spent)+'</dd></div></dl>';
+    if(m.income-m.pool>0)html+='<p class="ringsub"><b>Still to pay or set aside: '+inr(m.toPay)+'</b><br>Bills '+inr(m.fixed)+' · Monthly investments '+inr(m.invest)+' · Savings planned '+inr(m.reserved)+'<br>Already counted above, so it is not spendable.</p>';
     if(m.income<=0)html+='<p class="msg-bad">No salary for this month yet. Add it in More, under Money in, or fill in your expected salary.</p>';
     else if(m.pool<0)html+='<p class="msg-bad">Bills, investments and savings add up to '+inr(-m.pool)+' more than your income this month. Lower an amount or add income.</p>';
     else if(m.left<0)html+='<p class="msg-bad">You have spent '+inr(-m.left)+' more than your salary leaves for this month.</p>';
@@ -352,6 +357,7 @@
     $('#fixedHint').textContent='Rent, electricity, subscriptions and the rest. They come off your income before the spending money is worked out. Tick each one when you pay it. Changing an amount applies from '+monthName(mk)+' onward, which is handy when rent changes after your move.';
     renderChecklist('fx');
   }
+  function kindName(k){return k==='salary'?'Salary':(k==='extra'?'Extra (not in budget)':'Other')}
   function rowHtml(kind,x,label){
     return '<li><span class="d">'+short(x.date)+'</span><span class="t">'+label+'</span><span class="a">'+inr(x.amount)+'</span>'+
       '<button type="button" class="mini" data-del="'+kind+'" data-id="'+esc(x.id)+'" aria-label="Remove this entry">Remove</button></li>';
@@ -359,11 +365,12 @@
   function renderChecklist(kind){
     var m=M(ui.mk),mk=ui.mk,fx=kind==='fx',items=fx?m.fxItems:m.ivItems,paidSum=0;
     $(fx?'#fixedList':'#investList').innerHTML=items.length?items.map(function(f){
-      var amt=getAmt(f.hist,mk),paid=!!state.paid[mk+'|'+f.id];
+      var amt=getAmt(f.hist,mk),sk=isSkip(mk,f),paid=!sk&&!!state.paid[mk+'|'+f.id];
       if(paid)paidSum+=amt;
       var sub=(fx&&f.name!==f.cat)?'<small>'+esc(f.cat)+'</small>':'';
-      return '<li class="fx'+(paid?' paid':'')+'"><label class="nm"><input type="checkbox" data-paid="'+esc(f.id)+'" data-kind="'+kind+'"'+(paid?' checked':'')+' aria-label="Mark '+esc(f.name)+(fx?' as paid':' as done')+'"><span>'+esc(f.name)+sub+'</span></label>'+
+      return '<li class="fx'+(paid?' paid':'')+(sk?' skipped':'')+'"><label class="nm"><input type="checkbox" data-paid="'+esc(f.id)+'" data-kind="'+kind+'"'+(paid?' checked':'')+(sk?' disabled':'')+' aria-label="Mark '+esc(f.name)+(fx?' as paid':' as done')+'"><span>'+esc(f.name)+(sk?'<small>Skipped this month</small>':sub)+'</span></label>'+
         '<input type="number" inputmode="numeric" min="0" step="1" value="'+amt+'" data-amt="'+esc(f.id)+'" data-kind="'+kind+'" aria-label="Amount for '+esc(f.name)+'">'+
+        '<button type="button" class="mini" data-skip="'+esc(f.id)+'" aria-label="'+(sk?'Count':'Skip')+' '+esc(f.name)+' this month">'+(sk?'Undo skip':'Skip')+'</button>'+
         '<button type="button" class="mini" data-rm="'+esc(f.id)+'" data-kind="'+kind+'" aria-label="Remove '+esc(f.name)+' from this month onward">Remove</button></li>';
     }).join(''):'<li class="empty" style="display:block">Nothing here for this month.</li>';
     var total=fx?m.fixed:m.invest;
@@ -427,9 +434,9 @@
     var m=M(ui.mk),el=$('#salary');
     if(document.activeElement!==el)el.value=m.sal;
     $('#salaryHint').textContent=m.salLogged>0?'You have logged your real salary for '+monthName(ui.mk)+', so this figure is not used this month.':'Used until you log the real salary below. Changing it applies from '+monthName(ui.mk)+' onward.';
-    $('#incTot').textContent='Salary '+inr(m.sal)+(m.salLogged>0?' (received)':' (expected)')+' + other '+inr(m.other)+' = '+inr(m.income);
+    $('#incTot').textContent='Salary '+inr(m.sal)+(m.salLogged>0?' (received)':' (expected)')+' + other '+inr(m.other)+' = '+inr(m.income)+(m.extra>0?'. Extra money (not in budget): '+inr(m.extra):'');
     var items=state.income.filter(function(x){return x.date.slice(0,7)===ui.mk}).sort(byDateDesc);
-    $('#incList').innerHTML=items.length?items.map(function(x){return rowHtml('inc',x,x.kind==='salary'?'Salary'+(x.note?' · '+esc(x.note):''):esc(x.note||'Other income'))}).join(''):'<li class="empty" style="display:block">Nothing logged this month. Log your salary when it arrives.</li>';
+    $('#incList').innerHTML=items.length?items.map(function(x){return rowHtml('inc',x,x.kind==='salary'?'Salary'+(x.note?' · '+esc(x.note):''):(x.kind==='extra'?'Extra, not in budget'+(x.note?' · '+esc(x.note):''):esc(x.note||'Other income')))}).join(''):'<li class="empty" style="display:block">Nothing logged this month. Log your salary when it arrives.</li>';
   }
 
   /* ---------- render: badges ---------- */
@@ -521,10 +528,14 @@
       var id=b.getAttribute('data-id'),i=arr.findIndex(function(x){return x.id===id});
       if(i<0)return;
       var item=arr.splice(i,1)[0];
+      var isX=(kind==='inc'&&item.kind==='extra');
+      if(isX)bumpFree(-item.amount);
       save();renderAll();
-      toast('Entry removed.',function(){arr.push(item)});
+      toast('Entry removed.',function(){arr.push(item);if(isX)bumpFree(item.amount)});
       return;
     }
+    var sk0=t.closest&&t.closest('[data-skip]');
+    if(sk0){var k2=ui.mk+'|'+sk0.getAttribute('data-skip');if(state.skip[k2])delete state.skip[k2];else{state.skip[k2]=true;delete state.paid[k2]}save();renderAll();return}
     var rm=t.closest&&t.closest('[data-rm]');
     if(rm){
       var k=rm.getAttribute('data-kind'),fid=rm.getAttribute('data-rm'),list=listOf(k),snap=JSON.stringify(list);
@@ -574,16 +585,22 @@
     }
     toast(msg);
   });
+  function bumpFree(a){
+    var h=state.holdings.filter(function(x){return x.type==='Bank / free cash'})[0];
+    if(h)h.amount=Math.max(0,Math.round((h.amount+a)*100)/100);
+    else if(a>0)state.holdings.push({id:uid(),name:'Bank / free cash',type:'Bank / free cash',amount:Math.round(a)});
+  }
   $('#incForm').addEventListener('submit',function(e){
     e.preventDefault();
-    var kind=$('#incKind').value==='other'?'other':'salary',d=$('#incDate').value;
+    var kv=$('#incKind').value,kind=(kv==='other'||kv==='extra')?kv:'salary',d=$('#incDate').value;
     var a=Number($('#incAmt').value)||(kind==='salary'?getAmt(state.salary,String(d).slice(0,7)):0);
     if(!(a>0)){toast('Enter an amount.');return}
     if(!dateOk(d))return;
     state.income.push({id:uid(),amount:Math.round(a),date:d,kind:kind,note:$('#incNote').value.trim()});
+    if(kind==='extra')bumpFree(a);
     save();renderAll();
     $('#incAmt').value='';$('#incNote').value='';
-    toast((kind==='salary'?'Salary':'Income')+' of '+inr(a)+' added.');
+    toast(kind==='extra'?inr(a)+' added to Bank / free cash. Not in your budget.':(kind==='salary'?'Salary':'Income')+' of '+inr(a)+' added.');
   });
   $('#setForm').addEventListener('submit',function(e){
     e.preventDefault();
@@ -641,15 +658,15 @@
     }else if(kind==='income'){
       rows=[['Date','Source','Amount']];
       months.forEach(function(mk){var s=getAmt(state.salary,mk);if(s>0)rows.push([mk+'-01','Salary',s])});
-      state.income.filter(function(x){return inScope(x.date)}).sort(function(a,b){return a.date<b.date?-1:(a.date>b.date?1:0)}).forEach(function(x){rows.push([x.date,x.kind==='salary'?'Salary':'Other',x.note,x.amount])});
+      state.income.filter(function(x){return inScope(x.date)}).sort(function(a,b){return a.date<b.date?-1:(a.date>b.date?1:0)}).forEach(function(x){rows.push([x.date,kindName(x.kind),x.note,x.amount])});
     }else if(kind==='savings'){
       rows=[['Date','Goal','Amount','Note']];
       state.sets.filter(function(x){return inScope(x.date)}).sort(function(a,b){return a.date<b.date?-1:(a.date>b.date?1:0)}).forEach(function(x){rows.push([x.date,goal(x.goal).name,x.amount,x.note])});
     }else if(kind==='plan'){
       rows=[['Month','Section','Item','Category','Planned amount','Done','Set aside']];
       months.forEach(function(mk){
-        activeItems(state.fixed,mk).forEach(function(f){rows.push([mk,'Fixed bill',f.name,f.cat,getAmt(f.hist,mk),state.paid[mk+'|'+f.id]?'Yes':'No',''])});
-        activeItems(state.invest,mk).forEach(function(f){rows.push([mk,'Investment',f.name,'Investments',getAmt(f.hist,mk),state.paid[mk+'|'+f.id]?'Yes':'No',''])});
+        activeItems(state.fixed,mk).forEach(function(f){rows.push([mk,'Fixed bill',f.name,f.cat,getAmt(f.hist,mk),isSkip(mk,f)?'Skipped':(state.paid[mk+'|'+f.id]?'Yes':'No'),''])});
+        activeItems(state.invest,mk).forEach(function(f){rows.push([mk,'Investment',f.name,'Investments',getAmt(f.hist,mk),isSkip(mk,f)?'Skipped':(state.paid[mk+'|'+f.id]?'Yes':'No'),''])});
         M(mk).rows.forEach(function(r){rows.push([mk,'Savings',r.g.name,'Savings',r.plan,'',r.done])});
       });
     }else{
@@ -745,7 +762,7 @@
     b.addEventListener('click',function(){
       if(!armed){armed=true;b.textContent='Tap again to clear all entries';msg.textContent='This removes every expense, income and set-aside entry. Bills, goals and where-my-money-is stay.';t=setTimeout(function(){armed=false;b.textContent='Clear entries and start fresh'},5000);return}
       clearTimeout(t);armed=false;b.textContent='Clear entries and start fresh';
-      state.spends=[];state.income=[];state.sets=[];state.paid={};
+      state.spends=[];state.income=[];state.sets=[];state.paid={};state.skip={};
       state.settings.startMonth=sel.value;applyStart(sel.value);
       ui.mk=mkOf(vd());setDates();
       save().then(function(){renderAll();msg.textContent='Done. Tracking now starts in '+monthName(sel.value)+'. Delete the old month tabs in your Google Sheet.'});
@@ -767,7 +784,7 @@
   });
   $('#autolock').addEventListener('change',function(){var p=getPrefs();p.autolock=$('#autolock').value;setPrefs(p);bump()});
 
-  var APP_VERSION='19';
+  var APP_VERSION='21';
   var vt=$('#verTxt');if(vt)vt.textContent='App version '+APP_VERSION;
   window.addEventListener('error',function(e){try{toast('Something went wrong: '+(e.message||'unknown error'))}catch(x){}});
   /* ---------- google sheet backup ---------- */
@@ -788,11 +805,11 @@
     gap();head('EXPENSES');cols(['Date','Category','Amount','Note']);
     state.spends.filter(function(x){return x.date.slice(0,7)===mk}).sort(byDateAsc).forEach(function(x){rows.push([x.date,x.cat,x.amount,x.note])});
     gap();head('MONEY IN (LOGGED)');cols(['Date','Type','Note','Amount']);
-    state.income.filter(function(x){return x.date.slice(0,7)===mk}).sort(byDateAsc).forEach(function(x){rows.push([x.date,x.kind==='salary'?'Salary':'Other',x.note,x.amount])});
+    state.income.filter(function(x){return x.date.slice(0,7)===mk}).sort(byDateAsc).forEach(function(x){rows.push([x.date,kindName(x.kind),x.note,x.amount])});
     gap();head('FIXED BILLS');cols(['Bill','Category','Planned','Done']);
-    m.fxItems.forEach(function(f){rows.push([f.name,f.cat,getAmt(f.hist,mk),state.paid[mk+'|'+f.id]?'Yes':'No'])});
+    m.fxItems.forEach(function(f){rows.push([f.name,f.cat,getAmt(f.hist,mk),isSkip(mk,f)?'Skipped':(state.paid[mk+'|'+f.id]?'Yes':'No')])});
     gap();head('INVESTMENTS');cols(['Item','Planned','Done']);
-    m.ivItems.forEach(function(f){rows.push([f.name,getAmt(f.hist,mk),state.paid[mk+'|'+f.id]?'Yes':'No'])});
+    m.ivItems.forEach(function(f){rows.push([f.name,getAmt(f.hist,mk),isSkip(mk,f)?'Skipped':(state.paid[mk+'|'+f.id]?'Yes':'No')])});
     gap();head('SAVINGS GOALS');cols(['Goal','Planned this month','Set aside this month']);
     m.rows.forEach(function(r){rows.push([r.g.name,r.plan,r.done])});
     gap();head('MONEY SET ASIDE');cols(['Date','Goal','Amount','Note']);
@@ -873,6 +890,7 @@
     out.settings=mergeMap(L.settings,B&&B.settings,R.settings);
     out.salary=mergeMap(L.salary,B&&B.salary,R.salary);
     out.paid=mergeMap(L.paid,B&&B.paid,R.paid);
+    out.skip=mergeMap(L.skip,B&&B.skip,R.skip);
     return out;
   }
   var lastRun=0;

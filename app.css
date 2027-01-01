@@ -290,3 +290,7 @@ details.more.block{margin-top:18px}
 .legend li.hs{display:grid;grid-template-columns:1fr auto;gap:2px 12px}
 .legend li.hs .hbar{grid-column:1/-1;height:6px;border-radius:3px;background:var(--track);overflow:hidden}
 .legend li.hs .hbar i{display:block;height:100%;background:var(--accent)}
+
+.fx.skipped .nm span{color:var(--muted);text-decoration:line-through}
+.fx.skipped input[type=number]{opacity:.5}
+.fx{grid-template-columns:minmax(0,1fr) 96px auto auto}
